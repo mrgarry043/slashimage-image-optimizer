@@ -385,6 +385,7 @@ class Slash_Image_Migrate_Shortpixel implements Slash_Image_Migrate_Adapter {
 			}
 
 			$entry = array(
+				'format'                => Slash_Image_Media_Handler::format_of_path( $source_file ),
 				'original_kb'           => (int) round( $original / 1024 ),
 				'optimized_kb'          => (int) round( $compressed / 1024 ),
 				'webp_kb'               => 0,
@@ -567,34 +568,12 @@ class Slash_Image_Migrate_Shortpixel implements Slash_Image_Migrate_Adapter {
 		update_post_meta(
 			$attachment_id,
 			Slash_Image_Media_Handler::META_BEST_FORMAT_BYTES_KEY,
-			self::best_format_bytes( $per_size )
+			Slash_Image_Media_Handler::best_format_bytes( $per_size, Slash_Image_Media_Handler::format_of_mime( get_post_mime_type( $attachment_id ) ) )
 		);
 
 		// Queryable provenance for later stats segmentation, without
 		// unserialising the blob.
 		update_post_meta( $attachment_id, Slash_Image_Migrate::META_MIGRATED_FROM, self::slug() );
 		update_post_meta( $attachment_id, Slash_Image_Migrate::META_MIGRATED_AT, time() );
-	}
-
-	/**
-	 * Best-format total bytes, same precedence as
-	 * Slash_Image_Media_Handler::compute_best_format_bytes(): per size AVIF, else
-	 * WebP, else the original-format optimized bytes.
-	 *
-	 * @param array $per_size Per-size entries.
-	 * @return int
-	 */
-	private static function best_format_bytes( array $per_size ) {
-		$total = 0;
-		foreach ( $per_size as $entry ) {
-			if ( ! empty( $entry['avif_kb'] ) ) {
-				$total += (int) $entry['avif_kb'];
-			} elseif ( ! empty( $entry['webp_kb'] ) ) {
-				$total += (int) $entry['webp_kb'];
-			} else {
-				$total += (int) ( $entry['optimized_kb'] ?? 0 );
-			}
-		}
-		return $total * 1024;
 	}
 }

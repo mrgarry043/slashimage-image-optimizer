@@ -947,7 +947,7 @@ class Slash_Image_Media_Handler {
 			update_post_meta(
 				$attachment_id,
 				self::META_BEST_FORMAT_BYTES_KEY,
-				self::compute_best_format_bytes( $per_size )
+				self::best_format_bytes( $per_size, self::format_of_mime( $mime ) )
 			);
 
 			// One-shot override consumed — clear it so later runs use the global mode.
@@ -1008,23 +1008,71 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
-	 * Best-format total bytes across all processed sizes.
-	 * Per size: AVIF if available, else WebP, else original-format optimized.
-	 * Powers the Bulk Optimize page's best-format savings, mirroring the Media
-	 * Library column's AVIF → WebP → original headline.
+	 * Pure: an attachment MIME type as a format_of_path() value.
+	 *
+	 * @param string $mime MIME type, e.g. 'image/webp'.
+	 * @return string 'jpeg' | 'png' | 'gif' | 'webp' | 'avif', or ''.
 	 */
-	private static function compute_best_format_bytes( array $per_size ) {
-		$total = 0;
-		foreach ( $per_size as $size_data ) {
-			if ( ! empty( $size_data['avif_kb'] ) ) {
-				$total += (int) $size_data['avif_kb'];
-			} elseif ( ! empty( $size_data['webp_kb'] ) ) {
-				$total += (int) $size_data['webp_kb'];
+	public static function format_of_mime( $mime ) {
+		$map = array(
+			'image/jpeg' => 'jpeg',
+			'image/png'  => 'png',
+			'image/gif'  => 'gif',
+			'image/webp' => 'webp',
+			'image/avif' => 'avif',
+		);
+		return $map[ strtolower( (string) $mime ) ] ?? '';
+	}
+
+	/**
+	 * Pure: the format of the file one per_size entry describes. Entries written
+	 * from 1.2.2 record it; older ones are read from the path the optimize wrote,
+	 * else fall back to the attachment's own format.
+	 *
+	 * @param array  $entry          One per_size entry.
+	 * @param string $default_format The attachment's format (format_of_mime()).
+	 * @return string
+	 */
+	public static function per_size_format( array $entry, $default_format = '' ) {
+		if ( ! empty( $entry['format'] ) ) {
+			return (string) $entry['format'];
+		}
+		$wrote = $entry['wrote']['original_format'] ?? '';
+		$from  = is_string( $wrote ) ? self::format_of_path( $wrote ) : '';
+		return '' !== $from ? $from : (string) $default_format;
+	}
+
+	/**
+	 * Pure: the bytes a modern browser downloads for this attachment, summed over
+	 * its processed sizes. Per size, the first SERVED format of AVIF, then WebP,
+	 * then the optimized file itself. A variant that is never served
+	 * (variant_is_servable()) never counts: not a WebP file's same-format alias,
+	 * and nothing at all for an AVIF file, which is served as-is.
+	 *
+	 * The one definition behind _slash_image_best_format_bytes, which drives the
+	 * Bulk Optimize page's saving % and Optimized-size bar. Used by the optimizer,
+	 * both migration adapters, and the 1.2.2 recompute of existing rows.
+	 *
+	 * @param array  $per_size       per_size entries (original_kb, optimized_kb, webp_kb, avif_kb, …).
+	 * @param string $default_format The attachment's format, for entries that do not record one.
+	 * @return int Bytes.
+	 */
+	public static function best_format_bytes( array $per_size, $default_format = '' ) {
+		$total_kb = 0;
+		foreach ( $per_size as $entry ) {
+			if ( ! is_array( $entry ) ) {
+				continue;
+			}
+			$format = self::per_size_format( $entry, $default_format );
+			if ( ! empty( $entry['avif_kb'] ) && self::variant_is_servable( 'avif', $format ) ) {
+				$total_kb += (int) $entry['avif_kb'];
+			} elseif ( ! empty( $entry['webp_kb'] ) && self::variant_is_servable( 'webp', $format ) ) {
+				$total_kb += (int) $entry['webp_kb'];
 			} else {
-				$total += (int) ( $size_data['optimized_kb'] ?? 0 );
+				$total_kb += (int) ( $entry['optimized_kb'] ?? 0 );
 			}
 		}
-		return $total * 1024;
+		return $total_kb * 1024;
 	}
 
 	private function build_targets( $original_path, array $metadata, $mime = '' ) {
