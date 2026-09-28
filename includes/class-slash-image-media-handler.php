@@ -296,7 +296,18 @@ class Slash_Image_Media_Handler {
 	private function persist_full_dimensions( $attachment_id, array &$metadata, $width, $height ) {
 		$metadata['width']  = (int) $width;
 		$metadata['height'] = (int) $height;
-		wp_update_attachment_metadata( (int) $attachment_id, $metadata );
+
+		// Patch a FRESH read, never the $metadata this run started from: see
+		// commit_filesizes() for how a stale write-back loses sub-sizes.
+		$attachment_id = (int) $attachment_id;
+		wp_cache_delete( $attachment_id, 'post_meta' );
+		$fresh = wp_get_attachment_metadata( $attachment_id, true );
+		if ( ! is_array( $fresh ) ) {
+			$fresh = array();
+		}
+		$fresh['width']  = (int) $width;
+		$fresh['height'] = (int) $height;
+		wp_update_attachment_metadata( $attachment_id, $fresh );
 	}
 
 	/**
@@ -367,7 +378,7 @@ class Slash_Image_Media_Handler {
 	 *
 	 * @param int  $attachment_id Attachment post ID.
 	 * @param bool $force         When true, ignore _slash_image_data['optimized'] guard.
-	 * @return array              ['ok' => bool, 'code' => string, 'metadata' => ?array]
+	 * @return array              ['ok' => bool, 'code' => string, …]
 	 */
 	public static function reprocess_attachment( $attachment_id, $force = false ) {
 		$attachment_id = (int) $attachment_id;
@@ -385,11 +396,50 @@ class Slash_Image_Media_Handler {
 
 		$result = self::run( $attachment_id, $metadata, (bool) $force );
 
-		if ( ! empty( $result['ok'] ) && ! empty( $result['metadata'] ) ) {
-			wp_update_attachment_metadata( $attachment_id, $result['metadata'] );
+		// Only an actual optimize changed bytes on disk. Record them on a fresh
+		// read; $metadata is seconds old by now and must never be written back.
+		if ( ! empty( $result['ok'] ) && 'optimized' === ( $result['code'] ?? '' ) ) {
+			self::commit_filesizes( $attachment_id );
 		}
 
 		return $result;
+	}
+
+	/**
+	 * Record the byte sizes of the files a run rewrote, onto a FRESH read of the
+	 * attachment metadata.
+	 *
+	 * Never write back the array read before the run. An optimize spends seconds
+	 * in API calls, and another request can write the metadata in that window:
+	 * on WordPress 7.1 the block editor's /finalize request records every
+	 * client-generated sub-size, original_image and source_image exactly then.
+	 * Writing the stale copy back erased all of it and orphaned the files.
+	 *
+	 * The meta cache is dropped first because this request cached the metadata
+	 * when the run began, so a plain re-read would return that same stale copy.
+	 * Only `filesize` values change; every other key is left as found.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return void
+	 */
+	private static function commit_filesizes( $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		wp_cache_delete( $attachment_id, 'post_meta' );
+
+		$path = get_attached_file( $attachment_id );
+		if ( ! is_string( $path ) || '' === $path ) {
+			return;
+		}
+
+		$fresh = wp_get_attachment_metadata( $attachment_id, true );
+		if ( ! is_array( $fresh ) ) {
+			$fresh = array();
+		}
+
+		$patched = self::refresh_filesizes( $path, $fresh );
+		if ( $patched !== $fresh ) {
+			wp_update_attachment_metadata( $attachment_id, $patched );
+		}
 	}
 
 	private static function run( $attachment_id, array $metadata, $force ) {
@@ -411,9 +461,8 @@ class Slash_Image_Media_Handler {
 		$existing = get_post_meta( $attachment_id, self::META_DATA_KEY, true );
 		if ( ! $force && is_array( $existing ) && ! empty( $existing['optimized'] ) ) {
 			return array(
-				'ok'       => true,
-				'code'     => 'already_optimized',
-				'metadata' => $metadata,
+				'ok'   => true,
+				'code' => 'already_optimized',
 			);
 		}
 
@@ -594,8 +643,6 @@ class Slash_Image_Media_Handler {
 		}
 
 		if ( $any_success ) {
-			$metadata = $instance->refresh_filesizes( $original_path, $metadata );
-
 			// Aggregate percent (across original + thumbnails). Float so we don't lose
 			// precision in the formatter when computing per-format savings.
 			$saved_percent_overall = ( $totals['original_kb'] > 0 )
@@ -705,9 +752,8 @@ class Slash_Image_Media_Handler {
 			do_action( 'slash_image_attachment_processed', $attachment_id, $data_meta );
 
 			return array(
-				'ok'       => true,
-				'code'     => 'optimized',
-				'metadata' => $metadata,
+				'ok'   => true,
+				'code' => 'optimized',
 			);
 		}
 
@@ -860,7 +906,7 @@ class Slash_Image_Media_Handler {
 		return true;
 	}
 
-	private function refresh_filesizes( $original_path, array $metadata ) {
+	private static function refresh_filesizes( $original_path, array $metadata ) {
 		clearstatcache();
 		$size = @filesize( $original_path );
 		if ( false !== $size ) {
