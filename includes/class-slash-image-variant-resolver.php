@@ -105,9 +105,11 @@ class Slash_Image_Variant_Resolver {
 			return null;
 		}
 
-		// Reject unsupported source extensions early.
+		// Reject unsupported source extensions early. WebP and AVIF are sources
+		// too: the API optimizes them, and a WebP source's AVIF sibling is a real,
+		// smaller file. variants_for() keeps a source from being its own variant.
 		$ext = strtolower( pathinfo( $url, PATHINFO_EXTENSION ) );
-		if ( ! in_array( $ext, array( 'jpg', 'jpeg', 'png', 'gif' ), true ) ) {
+		if ( ! in_array( $ext, array( 'jpg', 'jpeg', 'png', 'gif', 'webp', 'avif' ), true ) ) {
 			return null;
 		}
 
@@ -181,9 +183,13 @@ class Slash_Image_Variant_Resolver {
 		if ( isset( $this->cache[ $path ] ) ) {
 			return $this->cache[ $path ];
 		}
+		// A source is never its own variant: photo.webp needs no WebP <source>.
+		// Decided before any stat call, and it also keeps the photo.webp.webp
+		// duplicates written before 1.2.2 from being served.
+		$own                  = strtolower( (string) pathinfo( $path, PATHINFO_EXTENSION ) );
 		$result               = array(
-			'webp' => $this->locate( $path, 'webp' ),
-			'avif' => $this->locate( $path, 'avif' ),
+			'webp' => ( 'webp' === $own ) ? false : $this->locate( $path, 'webp' ),
+			'avif' => ( 'avif' === $own ) ? false : $this->locate( $path, 'avif' ),
 		);
 		$this->cache[ $path ] = $result;
 		return $result;
@@ -221,8 +227,10 @@ class Slash_Image_Variant_Resolver {
 		}
 
 		$single = self::single_extension_name( $path, $format );
-		// Identical when the source carries no extension — already stat'ed above.
-		if ( $single !== $ours && is_readable( $single ) ) {
+		// Identical to $ours when the source carries no extension (already
+		// stat'ed above). Identical to $path when the source is already in this
+		// format (photo.avif -> photo.avif): the source itself, never a variant.
+		if ( $single !== $ours && $single !== $path && is_readable( $single ) ) {
 			return self::NAMING_SINGLE;
 		}
 
