@@ -118,6 +118,59 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
+	 * Pure: an image file's format from its extension.
+	 *
+	 * @param string $path File path or name.
+	 * @return string 'jpeg' | 'png' | 'gif' | 'webp' | 'avif', or '' when unknown.
+	 */
+	public static function format_of_path( $path ) {
+		$ext = strtolower( (string) pathinfo( (string) $path, PATHINFO_EXTENSION ) );
+		if ( in_array( $ext, array( 'jpg', 'jpeg', 'jpe' ), true ) ) {
+			return 'jpeg';
+		}
+		return in_array( $ext, array( 'png', 'gif', 'webp', 'avif' ), true ) ? $ext : '';
+	}
+
+	/**
+	 * Pure: the API options for one target file.
+	 *
+	 * A variant in the file's own format is the same file again (the API aliases
+	 * it to original_format, identical bytes), so it is never requested. Decided
+	 * per FILE rather than per attachment: a site that maps sub-size output
+	 * formats (image_editor_output_format) can give a JPEG attachment WebP
+	 * sub-sizes.
+	 *
+	 * @param array  $options     Options shared by every size of the attachment.
+	 * @param string $target_path The file about to be sent.
+	 * @return array
+	 */
+	public static function options_for_target( array $options, $target_path ) {
+		$format = self::format_of_path( $target_path );
+		if ( 'webp' === $format ) {
+			$options['generate_webp'] = false;
+		}
+		if ( 'avif' === $format ) {
+			$options['generate_avif'] = false;
+		}
+		return $options;
+	}
+
+	/**
+	 * Pure: drop a variant in the target's own format from an API result, so it
+	 * is neither written to disk nor counted as a separate saving.
+	 *
+	 * @param array  $data   The API result's data.
+	 * @param string $format The target file's format (format_of_path()).
+	 * @return array
+	 */
+	public static function strip_same_format_variants( array $data, $format ) {
+		if ( in_array( $format, array( 'webp', 'avif' ), true ) && isset( $data['variants'][ $format ] ) ) {
+			unset( $data['variants'][ $format ] );
+		}
+		return $data;
+	}
+
+	/**
 	 * Pure: what a wp_generate_attachment_metadata pass should do. Only the
 	 * 'create' pass of a client-side upload is deferred; every other pass —
 	 * server-side uploads, /finalize's 'update', the post-process resume path —
@@ -708,7 +761,8 @@ class Slash_Image_Media_Handler {
 
 		foreach ( $targets as $size_key => $abs_path ) {
 			$kind       = ( self::FULL_SIZE_KEY === $size_key ) ? 'main' : 'thumbnail';
-			$api_result = Slash_Image_Api_Client::optimize( $abs_path, $optimize_options, $kind );
+			$format     = self::format_of_path( $abs_path );
+			$api_result = Slash_Image_Api_Client::optimize( $abs_path, self::options_for_target( $optimize_options, $abs_path ), $kind );
 
 			if ( empty( $api_result['ok'] ) ) {
 				$code            = isset( $api_result['code'] ) ? (string) $api_result['code'] : 'unknown';
@@ -736,7 +790,7 @@ class Slash_Image_Media_Handler {
 				continue;
 			}
 
-			$data         = $api_result['data'];
+			$data         = self::strip_same_format_variants( $api_result['data'], $format );
 			$write_result = $instance->apply_variants( $attachment_id, $size_key, $abs_path, $data );
 
 			$variant_kb = function ( $variant ) {
@@ -745,6 +799,7 @@ class Slash_Image_Media_Handler {
 			$variants   = isset( $data['variants'] ) ? $data['variants'] : array();
 
 			$per_size[ $size_key ] = array(
+				'format'                => $format,
 				'original_kb'           => (int) $data['original_size_kb'],
 				'optimized_kb'          => isset( $variants['original_format'] ) ? $variant_kb( $variants['original_format'] ) : 0,
 				'webp_kb'               => isset( $variants['webp'] ) ? $variant_kb( $variants['webp'] ) : 0,
@@ -1001,8 +1056,14 @@ class Slash_Image_Media_Handler {
 			}
 		}
 
+		$own_format = self::format_of_path( $original_path );
 		foreach ( array( 'webp', 'avif' ) as $variant_key ) {
 			if ( ! isset( $variants[ $variant_key ]['bytes'] ) ) {
+				continue;
+			}
+			// Never write a same-format sibling (photo.webp.webp): it would be the
+			// file written above, byte for byte, and can never be served.
+			if ( $variant_key === $own_format ) {
 				continue;
 			}
 			$variant_path = $original_path . '.' . $variant_key;
