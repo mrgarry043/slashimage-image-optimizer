@@ -528,8 +528,15 @@ class Slash_Image_Bulk_Processor {
 	 *
 	 * Idempotent — Slash_Image_Queue::enqueue dedupes against existing
 	 * waiting/claimed rows for the same attachment_id.
+	 *
+	 * @param int  $attachment_id Attachment post ID.
+	 * @param bool $start_chain   Start the loopback chain now (default). False
+	 *                            leaves it to the caller: the WordPress 7.1
+	 *                            /finalize path starts it at shutdown, after core
+	 *                            has saved the attachment metadata.
+	 * @return bool Whether the attachment was queued.
 	 */
-	public static function enqueue_new_upload( $attachment_id ) {
+	public static function enqueue_new_upload( $attachment_id, $start_chain = true ) {
 		$attachment_id = (int) $attachment_id;
 		if ( $attachment_id <= 0 ) {
 			return false;
@@ -558,7 +565,9 @@ class Slash_Image_Bulk_Processor {
 		// (Library, Add New, the post-editor "Add Media" modal, or programmatic)
 		// drains without a tab open. Lock-guarded — N uploads = 1 chain start.
 		// The interactive JS kick still fires separately for instant feedback.
-		Slash_Image_Loopback::maybe_start_chain();
+		if ( $start_chain ) {
+			Slash_Image_Loopback::maybe_start_chain();
+		}
 		return true;
 	}
 

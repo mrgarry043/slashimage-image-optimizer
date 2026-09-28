@@ -63,6 +63,22 @@ class Slash_Image_Media_Handler {
 	 */
 	private static $client_side_request = null;
 
+	/**
+	 * The WordPress 7.1 /finalize request in flight (POST
+	 * /wp/v2/media/{id}/finalize), or null. Held like $client_side_request.
+	 *
+	 * @var WP_REST_Request|null
+	 */
+	private static $finalize_request = null;
+
+	/**
+	 * Attachments queued by this request's /finalize pass, waiting for
+	 * release_after_save() at shutdown. Keyed by attachment ID.
+	 *
+	 * @var int[]
+	 */
+	private static $release_after_save = array();
+
 	public function __construct() {
 		add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 10, 3 );
 		add_filter( 'rest_request_before_callbacks', array( __CLASS__, 'note_client_side_upload' ), 10, 3 );
@@ -99,7 +115,27 @@ class Slash_Image_Media_Handler {
 		if ( self::is_client_side_upload_request( $request ) ) {
 			self::$client_side_request = $request;
 		}
+		if ( self::finalize_request_attachment_id( $request ) > 0 ) {
+			self::$finalize_request = $request;
+		}
 		return $response;
+	}
+
+	/**
+	 * Pure: the attachment ID a WordPress 7.1 /finalize request is for, or 0 when
+	 * the request is not one.
+	 *
+	 * @param mixed $request Request passed to the REST callbacks filters.
+	 * @return int
+	 */
+	public static function finalize_request_attachment_id( $request ) {
+		if ( ! $request instanceof WP_REST_Request || 'POST' !== strtoupper( (string) $request->get_method() ) ) {
+			return 0;
+		}
+		if ( ! preg_match( '#^/wp/v2/media/(\d+)/finalize/?$#', (string) $request->get_route(), $m ) ) {
+			return 0;
+		}
+		return (int) $m[1];
 	}
 
 	/**
@@ -113,6 +149,9 @@ class Slash_Image_Media_Handler {
 	public static function forget_client_side_upload( $response, $handler, $request ) {
 		if ( $request === self::$client_side_request ) {
 			self::$client_side_request = null;
+		}
+		if ( $request === self::$finalize_request ) {
+			self::$finalize_request = null;
 		}
 		return $response;
 	}
@@ -191,17 +230,30 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
-	 * Pure: what a wp_generate_attachment_metadata pass should do. Only the
-	 * 'create' pass of a client-side upload is deferred; every other pass —
-	 * server-side uploads, /finalize's 'update', the post-process resume path —
-	 * enqueues as before.
+	 * Pure: what a wp_generate_attachment_metadata pass should do.
+	 *
+	 * - 'defer': the 'create' pass of a client-side upload. No sub-size exists
+	 *   yet; wait for /finalize.
+	 * - 'enqueue_after_save': /finalize's 'update' pass. Core fires this filter
+	 *   BEFORE saving the merged metadata, so the attachment is queued now but
+	 *   the worker is only started after the save (see release_after_save()).
+	 * - 'enqueue': everything else, including server-side uploads and
+	 *   wp_update_image_subsizes()'s resume path, whose sizes are saved before
+	 *   the filter runs.
 	 *
 	 * @param string $context            'create' or 'update'.
 	 * @param bool   $client_side_upload Whether a client-side upload request is in flight.
-	 * @return string 'defer' | 'enqueue'
+	 * @param bool   $finalize_pass      Whether this is the /finalize request for this attachment.
+	 * @return string 'defer' | 'enqueue_after_save' | 'enqueue'
 	 */
-	public static function upload_pass_action( $context, $client_side_upload ) {
-		return ( 'create' === (string) $context && $client_side_upload ) ? 'defer' : 'enqueue';
+	public static function upload_pass_action( $context, $client_side_upload, $finalize_pass = false ) {
+		if ( 'create' === (string) $context && $client_side_upload ) {
+			return 'defer';
+		}
+		if ( 'update' === (string) $context && $finalize_pass ) {
+			return 'enqueue_after_save';
+		}
+		return 'enqueue';
 	}
 
 	/**
@@ -506,45 +558,91 @@ class Slash_Image_Media_Handler {
 			return $metadata;
 		}
 
-		$defer = ( 'defer' === self::upload_pass_action( $context, null !== self::$client_side_request ) );
+		$pass = self::upload_pass_action(
+			$context,
+			null !== self::$client_side_request,
+			self::finalize_request_attachment_id( self::$finalize_request ) === $attachment_id
+		);
 
-		// Any pass other than a deferred 'create' ends the wait: on WordPress 7.1
-		// /finalize fires this filter with 'update' once every client-generated
-		// sub-size is recorded.
-		if ( ! $defer ) {
-			self::clear_awaiting_finalize( $attachment_id );
-		}
-
-		// Skip if auto-optimize is disabled — user must trigger manually.
-		if ( ! (bool) Slash_Image_Settings::get( 'auto_optimize_uploads', true ) ) {
-			return $metadata;
-		}
-
-		// Skip unsupported MIMEs immediately so we don't pollute the queue or
-		// call the API for a format the server can't process (SVG, PDF, …).
-		$mime = get_post_mime_type( $attachment_id );
-		if ( ! Slash_Image_Api_Client::is_supported_mime( $mime ) ) {
-			return $metadata;
-		}
-
-		// Skip if already optimized (re-uploads / regenerate-thumbnails plugins).
-		$existing = get_post_meta( $attachment_id, self::META_DATA_KEY, true );
-		if ( is_array( $existing ) && ! empty( $existing['optimized'] ) ) {
-			return $metadata;
-		}
+		// Auto-optimize off, an unsupported MIME (SVG, PDF, …), or already
+		// optimized (re-uploads / regenerate-thumbnails plugins): nothing to queue.
+		$eligible = self::is_auto_optimize_candidate( $attachment_id );
 
 		// WordPress 7.1 client-side upload: no sub-size exists yet, and the browser
 		// may still replace the main file with a -scaled or rotated copy. Queueing
 		// now let the worker optimize the untouched original with no sub-sizes,
 		// before any of them arrived. Wait for /finalize's 'update' pass instead.
-		if ( $defer ) {
-			update_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, time() );
+		if ( 'defer' === $pass ) {
+			if ( $eligible ) {
+				update_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, time() );
+			}
 			return $metadata;
 		}
 
-		Slash_Image_Bulk_Processor::enqueue_new_upload( $attachment_id );
+		// /finalize fires this filter BEFORE it saves the merged metadata
+		// (WP_REST_Attachments_Controller::finalize_item(): the filter, then
+		// wp_update_attachment_metadata()), so a worker that read the metadata now
+		// would see none of the client-generated sub-sizes. Queue now, but:
+		//  - start no chain here: release_after_save() starts it at shutdown,
+		//    after the save;
+		//  - re-stamp the marker, so the worker guard turns away any driver we did
+		//    not start that claims in the meantime (the 1-minute cron, a chain
+		//    already draining another upload, an open Bulk Optimize page).
+		//    release_after_save() clears it and re-queues, which also recovers a
+		//    row the guard turned away.
+		if ( 'enqueue_after_save' === $pass && $eligible ) {
+			update_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, time() );
+			Slash_Image_Bulk_Processor::enqueue_new_upload( $attachment_id, false );
+			if ( empty( self::$release_after_save ) ) {
+				add_action( 'shutdown', array( __CLASS__, 'release_after_save' ) );
+			}
+			self::$release_after_save[ $attachment_id ] = $attachment_id;
+			return $metadata;
+		}
+
+		// Any other pass ends the wait.
+		self::clear_awaiting_finalize( $attachment_id );
+
+		if ( $eligible ) {
+			Slash_Image_Bulk_Processor::enqueue_new_upload( $attachment_id );
+		}
 
 		return $metadata;
+	}
+
+	/**
+	 * Whether an upload pass should queue this attachment: auto-optimize on, a
+	 * MIME the API processes, and not already optimized.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return bool
+	 */
+	private static function is_auto_optimize_candidate( $attachment_id ) {
+		if ( ! (bool) Slash_Image_Settings::get( 'auto_optimize_uploads', true ) ) {
+			return false;
+		}
+		if ( ! Slash_Image_Api_Client::is_supported_mime( get_post_mime_type( $attachment_id ) ) ) {
+			return false;
+		}
+		$existing = get_post_meta( $attachment_id, self::META_DATA_KEY, true );
+		return ! ( is_array( $existing ) && ! empty( $existing['optimized'] ) );
+	}
+
+	/**
+	 * Shutdown callback for the /finalize path: runs after core has saved the
+	 * finalized metadata. Clears the marker, queues again, and starts the chain.
+	 * The queue is idempotent, so this is a no-op on the row queued during the
+	 * filter, or a fresh row if the worker guard turned an early claim away.
+	 *
+	 * @return void
+	 */
+	public static function release_after_save() {
+		$ids                      = self::$release_after_save;
+		self::$release_after_save = array();
+		foreach ( $ids as $attachment_id ) {
+			delete_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY );
+			Slash_Image_Bulk_Processor::enqueue_new_upload( $attachment_id );
+		}
 	}
 
 	/**
