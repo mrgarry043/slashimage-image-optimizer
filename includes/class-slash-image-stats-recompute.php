@@ -8,8 +8,12 @@
  * served no longer counts. The only stored rows that change are WebP and AVIF
  * attachments. In practice that is an AVIF optimized with AVIF off, which
  * counted a WebP nobody receives. Every value is recomputed from the stored
- * per_size figures alone, with no filesystem or API access, and written only
- * when it differs.
+ * per_size figures, with no API access, and written only when it differs.
+ *
+ * One filesystem step, for WebP uploads only: 1.2.1 wrote an AVIF beside every
+ * size and never served it, while 1.2.2 serves it. Any such AVIF that is not
+ * smaller than its WebP is deleted under the strict conditions in
+ * prune_oversized_webp_avif(), and the stats are recomputed after.
  *
  * Runs off the request path as a self-chaining single WP-Cron event, one
  * ID-paged batch per run under a time budget. The marker option holds the
@@ -158,17 +162,103 @@ class Slash_Image_Stats_Recompute {
 			return false;
 		}
 
-		$new = Slash_Image_Media_Handler::best_format_bytes(
-			$data['per_size'],
-			Slash_Image_Media_Handler::format_of_mime( $mime )
-		);
-		$old = get_post_meta( $attachment_id, Slash_Image_Media_Handler::META_BEST_FORMAT_BYTES_KEY, true );
-		if ( (string) $new === (string) $old ) {
-			return false;
+		$format  = Slash_Image_Media_Handler::format_of_mime( $mime );
+		$written = false;
+
+		// 1.2.1 wrote an AVIF beside every WebP upload's sizes and never served
+		// it. 1.2.2 serves it, so remove the ones a visitor would pay for.
+		if ( 'webp' === $format ) {
+			$pruned = self::prune_oversized_webp_avif( $data );
+			if ( $pruned !== $data ) {
+				$data = $pruned;
+				update_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, $data );
+				$written = true;
+			}
 		}
 
-		update_post_meta( $attachment_id, Slash_Image_Media_Handler::META_BEST_FORMAT_BYTES_KEY, $new );
-		return true;
+		$new = Slash_Image_Media_Handler::best_format_bytes( $data['per_size'], $format );
+		$old = get_post_meta( $attachment_id, Slash_Image_Media_Handler::META_BEST_FORMAT_BYTES_KEY, true );
+		if ( (string) $new !== (string) $old ) {
+			update_post_meta( $attachment_id, Slash_Image_Media_Handler::META_BEST_FORMAT_BYTES_KEY, $new );
+			$written = true;
+		}
+		return $written;
+	}
+
+	/**
+	 * Delete the 1.2.1-era AVIF siblings of a WebP upload that are not smaller
+	 * than the WebP they would be served instead of, and record that in the
+	 * optimize data.
+	 *
+	 * 1.2.1 never served a WebP upload's AVIF, so these cost nothing until
+	 * 1.2.2's resolver started serving them; an oversized one would make AVIF
+	 * browsers download more than the WebP they got before. A file is deleted
+	 * only when ALL of these hold:
+	 *   - the per_size entry records that the plugin wrote this exact file;
+	 *   - it is a double-extension name (photo.webp.avif) of a .webp file, so it
+	 *     is ours and never another plugin's single-extension photo.avif;
+	 *   - it sits inside the uploads directory;
+	 *   - its size is at least that of the .webp served for the same size.
+	 *
+	 * @param array $data The _slash_image_data blob of a WebP attachment.
+	 * @return array The blob, updated for every deleted file.
+	 */
+	public static function prune_oversized_webp_avif( array $data ) {
+		$uploads = wp_get_upload_dir();
+		$base    = ( ! empty( $uploads['basedir'] ) ) ? realpath( $uploads['basedir'] ) : false;
+		if ( false === $base || empty( $data['per_size'] ) || ! is_array( $data['per_size'] ) ) {
+			return $data;
+		}
+		$base = trailingslashit( wp_normalize_path( $base ) );
+
+		$changed = false;
+		foreach ( $data['per_size'] as $size_key => $entry ) {
+			if ( ! is_array( $entry ) || 'webp' !== Slash_Image_Media_Handler::per_size_format( $entry, 'webp' ) ) {
+				continue;
+			}
+			$avif = isset( $entry['wrote']['avif'] ) && is_string( $entry['wrote']['avif'] ) ? $entry['wrote']['avif'] : '';
+			if ( '' === $avif || ! preg_match( '/\.webp\.avif$/i', $avif ) ) {
+				continue;
+			}
+			$webp      = substr( $avif, 0, -5 );
+			$real_avif = realpath( $avif );
+			$real_webp = realpath( $webp );
+			if ( false === $real_avif || false === $real_webp
+				|| 0 !== strpos( wp_normalize_path( $real_avif ), $base )
+				|| wp_normalize_path( $real_webp ) . '.avif' !== wp_normalize_path( $real_avif ) ) {
+				continue;
+			}
+			clearstatcache( true, $real_avif );
+			if ( filesize( $real_avif ) < filesize( $real_webp ) ) {
+				continue;
+			}
+
+			wp_delete_file( $real_avif );
+			clearstatcache( true, $real_avif );
+			if ( file_exists( $real_avif ) ) {
+				continue;
+			}
+			unset( $data['per_size'][ $size_key ]['wrote']['avif'] );
+			$data['per_size'][ $size_key ]['avif_kb']                  = 0;
+			$data['per_size'][ $size_key ]['variants_dropped']['avif'] = 'not_smaller_than_optimized';
+			$changed = true;
+		}
+
+		if ( $changed ) {
+			$count = 0;
+			$total = 0;
+			foreach ( $data['per_size'] as $entry ) {
+				$kb = is_array( $entry ) ? (int) ( $entry['avif_kb'] ?? 0 ) : 0;
+				if ( $kb > 0 ) {
+					++$count;
+					$total += $kb;
+				}
+			}
+			$data['avif_count']    = $count;
+			$data['avif_total_kb'] = $total;
+			$data['avif_size_kb']  = $total;
+		}
+		return $data;
 	}
 
 	/**
