@@ -16,6 +16,7 @@ class Slash_Image_Deactivator {
 	const CRON_PROBE_HOOK   = 'slash_image_cron_probe';
 	const QUEUE_PURGE_HOOK  = 'slash_image_queue_purge';
 	const DAILY_SYNC_HOOK   = 'slash_image_daily_sync';
+	const RECOMPUTE_HOOK    = 'slash_image_best_format_recompute';
 
 	const BULK_SESSION_OPTION  = 'slash_image_bulk_session';
 	const CHAIN_LOCK_TRANSIENT = 'slash_image_chain_running';
@@ -26,6 +27,7 @@ class Slash_Image_Deactivator {
 		wp_clear_scheduled_hook( self::CRON_PROBE_HOOK );
 		wp_clear_scheduled_hook( self::QUEUE_PURGE_HOOK );
 		wp_clear_scheduled_hook( self::DAILY_SYNC_HOOK );
+		wp_clear_scheduled_hook( self::RECOMPUTE_HOOK );
 
 		// Release the loopback chain lock so a stale lock can't suppress the
 		// cron net after a future re-activation.

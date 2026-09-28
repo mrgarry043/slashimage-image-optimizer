@@ -76,6 +76,12 @@ final class Slash_Image {
 			Slash_Image_Migrator::maybe_migrate();
 		}
 
+		// One-time 1.2.2 recompute of best-format bytes for WebP/AVIF rows, off
+		// the request path (self-chaining cron). One autoloaded option read per
+		// load once it has finished.
+		new Slash_Image_Stats_Recompute();
+		Slash_Image_Stats_Recompute::maybe_schedule();
+
 		if ( ! is_admin() && 'picture' === (string) Slash_Image_Settings::get( 'frontend_serving_mode', 'picture' ) ) {
 			new Slash_Image_Frontend();
 		}
