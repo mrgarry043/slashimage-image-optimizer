@@ -612,6 +612,19 @@ class Slash_Image_Worker {
 			return 'silent';
 		}
 
+		// The backup no longer matches the attachment's file (it was edited,
+		// renamed or replaced after optimizing): restore refused and touched
+		// nothing. A retry would refuse identically, so fail it permanently.
+		if ( 'backup_source_mismatch' === $code ) {
+			update_post_meta(
+				$attachment_id,
+				Slash_Image_Bulk_Processor::STATUS_META_KEY,
+				Slash_Image_Bulk_Processor::STATUS_FAILED
+			);
+			Slash_Image_Queue::fail_permanent( $row_id, $code, self::message_for_code( $code ) );
+			return 'failed';
+		}
+
 		// Everything else (regenerate_failed, copy_failed, swap_failed,
 		// backup_unreadable) — transient: backoff + retry up to MAX_ATTEMPTS. The
 		// backup is preserved, so retries are safe; the cap terminates a

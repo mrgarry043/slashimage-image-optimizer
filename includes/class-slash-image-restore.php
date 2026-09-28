@@ -188,6 +188,20 @@ class Slash_Image_Restore {
 			);
 		}
 
+		// Put the backup back where it was taken from. Both paths below assume the
+		// full-size backup came from the CURRENT attached file; when it did not,
+		// copying it there overwrites the wrong file.
+		$target = self::restore_target( $attachment_id, $meta );
+		if ( 'original_image' === $target ) {
+			return self::restore_original_image( $attachment_id, $meta );
+		}
+		if ( 'mismatch' === $target ) {
+			return array(
+				'ok'   => false,
+				'code' => 'backup_source_mismatch',
+			);
+		}
+
 		// Smart Backups: a main-only backup carries just the working full, so
 		// restore regenerates the subsizes from it (failure-safe). The 'full' kind
 		// below is the verbatim copy-every-size path and is left unchanged.
@@ -289,6 +303,142 @@ class Slash_Image_Restore {
 			'code'           => empty( $failed_sizes ) ? 'restored' : 'partial',
 			'restored_sizes' => $restored_sizes,
 			'failed_sizes'   => $failed_sizes,
+		);
+	}
+
+	/**
+	 * Pure: where a full-size backup belongs, from the path it was taken from.
+	 *
+	 * - 'attached': it came from the current attached file, or from a file with
+	 *   the same name that a media-folder plugin has since moved. The normal
+	 *   restore paths apply.
+	 * - 'original_image': it came from the file WordPress now keeps as
+	 *   original_image, while the attached file is a different, -scaled or
+	 *   rotated, copy. This is the WordPress 7.1 client-side upload race in
+	 *   1.2.1: the worker optimized the upload before the browser's -scaled
+	 *   copy replaced it as the attached file.
+	 * - 'mismatch': anything else, e.g. the image was edited in WordPress after
+	 *   it was optimized. Copying the backup onto the current file would
+	 *   overwrite that edit.
+	 *
+	 * @param string $source         Absolute path the backup was taken from.
+	 * @param string $attached       Current attached file.
+	 * @param string $original_image wp_get_original_image_path() (the attached
+	 *                               file itself when there is no original_image).
+	 * @return string 'attached' | 'original_image' | 'mismatch'
+	 */
+	public static function decide_restore_target( $source, $attached, $original_image ) {
+		$source         = wp_normalize_path( (string) $source );
+		$attached       = wp_normalize_path( (string) $attached );
+		$original_image = wp_normalize_path( (string) $original_image );
+
+		if ( $source === $attached ) {
+			return 'attached';
+		}
+		if ( '' !== $original_image && $original_image !== $attached && $source === $original_image ) {
+			return 'original_image';
+		}
+		if ( '' !== $attached && wp_basename( $source ) === wp_basename( $attached ) ) {
+			return 'attached';
+		}
+		return 'mismatch';
+	}
+
+	/**
+	 * Where this attachment's backup belongs (decide_restore_target()), plus the
+	 * guards the original_image branch needs: it restores one file and touches
+	 * nothing else, so it is only taken when the backup holds just the full size
+	 * and the optimize record says only the full size was processed.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $meta          The _slash_image_backup record.
+	 * @return string 'attached' | 'original_image' | 'mismatch'
+	 */
+	private static function restore_target( $attachment_id, array $meta ) {
+		$full_key = Slash_Image_Media_Handler::FULL_SIZE_KEY;
+		$entry    = isset( $meta['sizes'][ $full_key ] ) ? $meta['sizes'][ $full_key ] : null;
+		$uploads  = wp_get_upload_dir();
+		if ( ! is_array( $entry ) || empty( $entry['rel'] ) || empty( $uploads['basedir'] ) ) {
+			// No full-size entry (the full was excluded): the existing paths apply.
+			return 'attached';
+		}
+
+		$source   = trailingslashit( wp_normalize_path( $uploads['basedir'] ) ) . ltrim( (string) $entry['rel'], '/' );
+		$decision = self::decide_restore_target(
+			$source,
+			(string) get_attached_file( $attachment_id ),
+			(string) wp_get_original_image_path( $attachment_id )
+		);
+
+		if ( 'original_image' === $decision ) {
+			$data      = get_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+			$processed = ( is_array( $data ) && ! empty( $data['processed_sizes'] ) ) ? (array) $data['processed_sizes'] : array();
+			if ( array( $full_key ) !== array_keys( $meta['sizes'] ) || array_diff( $processed, array( $full_key ) ) ) {
+				return 'mismatch';
+			}
+		}
+		return $decision;
+	}
+
+	/**
+	 * Restore a race-hit attachment (decide_restore_target() 'original_image'):
+	 * put the backup back over the original_image file it was taken from, and
+	 * nothing else. The attached -scaled file, the sub-sizes and the attachment
+	 * metadata are exactly as WordPress wrote them, since the plugin never
+	 * touched them, so none of them changes. The .webp/.avif siblings the race
+	 * wrote for the original_image are removed only when the optimize record
+	 * says the plugin wrote them.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $meta          The _slash_image_backup record (full entry only).
+	 * @return array { ok, code, restored_sizes }
+	 */
+	private static function restore_original_image( $attachment_id, array $meta ) {
+		$full_key = Slash_Image_Media_Handler::FULL_SIZE_KEY;
+		$backup   = self::resolve_entry_path( $meta['sizes'][ $full_key ] );
+		if ( '' === $backup || ! is_readable( $backup ) ) {
+			return array(
+				'ok'   => false,
+				'code' => 'no_backup',
+			);
+		}
+
+		$target = (string) wp_get_original_image_path( $attachment_id );
+		$tmp    = trailingslashit( dirname( $target ) ) . '.slash-image-restore-' . uniqid( '', true ) . '.tmp';
+		if ( ! @copy( $backup, $tmp ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- A failed copy is reported through the return code; the stage-and-swap never leaves a partial file at the target.
+			wp_delete_file( $tmp );
+			return array(
+				'ok'   => false,
+				'code' => 'copy_failed',
+			);
+		}
+		if ( ! @rename( $tmp, $target ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename -- Direct filesystem op on a wp-content/uploads path the plugin requires direct write access to; runs in background/cron where WP_Filesystem credential init is unreliable.
+			wp_delete_file( $tmp );
+			return array(
+				'ok'   => false,
+				'code' => 'swap_failed',
+			);
+		}
+		clearstatcache( true, $target );
+
+		$data  = get_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+		$wrote = ( is_array( $data ) && isset( $data['per_size'][ $full_key ]['wrote'] ) ) ? (array) $data['per_size'][ $full_key ]['wrote'] : array();
+		foreach ( array( 'webp', 'avif' ) as $variant ) {
+			$sibling = $target . '.' . $variant;
+			if ( isset( $wrote[ $variant ] ) && wp_normalize_path( (string) $wrote[ $variant ] ) === wp_normalize_path( $sibling ) && file_exists( $sibling ) ) {
+				wp_delete_file( $sibling );
+			}
+		}
+
+		self::delete_backup_files( $meta );
+		delete_post_meta( $attachment_id, self::BACKUP_META_KEY );
+		delete_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY );
+		Slash_Image_Media_Handler::delete_flat_stats_fields( $attachment_id );
+
+		return array(
+			'ok'             => true,
+			'code'           => 'restored',
+			'restored_sizes' => array( 'original_image' ),
 		);
 	}
 

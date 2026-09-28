@@ -1014,6 +1014,8 @@ class Slash_Image_Media_Library {
 				$msg = __( 'Original backup not found. Restore the original file manually before re-optimizing.', 'slashimage-image-optimizer' );
 			} elseif ( 'no_api_key' === $code ) {
 				$msg = __( 'Add an API key to start optimizing.', 'slashimage-image-optimizer' );
+			} elseif ( 'backup_source_mismatch' === $code ) {
+				$msg = Slash_Image_Bulk_Processor::message_for_code( $code );
 			} else {
 				$msg = __( 'Re-optimization could not be started.', 'slashimage-image-optimizer' );
 			}
@@ -1095,7 +1097,7 @@ class Slash_Image_Media_Library {
 			if ( empty( $restored['ok'] ) ) {
 				return array(
 					'ok'   => false,
-					'code' => 'restore_failed',
+					'code' => ( 'backup_source_mismatch' === (string) ( $restored['code'] ?? '' ) ) ? 'backup_source_mismatch' : 'restore_failed',
 				);
 			}
 		}
@@ -1120,7 +1122,13 @@ class Slash_Image_Media_Library {
 		$result = Slash_Image_Restore::restore_attachment( $id );
 		Slash_Image_Bulk_Processor::clear_failed_for( array( $id ) );
 
-		$code = ! empty( $result['ok'] ) ? 'restore_done' : 'restore_failed';
+		if ( ! empty( $result['ok'] ) ) {
+			$code = 'restore_done';
+		} elseif ( 'backup_source_mismatch' === (string) ( $result['code'] ?? '' ) ) {
+			$code = 'restore_mismatch';
+		} else {
+			$code = 'restore_failed';
+		}
 
 		wp_safe_redirect(
 			add_query_arg(
@@ -1278,6 +1286,10 @@ class Slash_Image_Media_Library {
 			case 'restore_failed':
 				$kind = 'error';
 				$msg  = __( 'Restore failed. The backup may be missing or unwritable.', 'slashimage-image-optimizer' );
+				break;
+			case 'restore_mismatch':
+				$kind = 'warning';
+				$msg  = Slash_Image_Bulk_Processor::message_for_code( 'backup_source_mismatch' );
 				break;
 			case 'restore_too_many':
 				$kind = 'warning';

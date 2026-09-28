@@ -933,6 +933,8 @@ class Slash_Image_Bulk_Processor {
 				return __( 'File is too large to optimize.', 'slashimage-image-optimizer' );
 			case 'gif_too_large':
 				return __( 'This GIF is too large to optimize.', 'slashimage-image-optimizer' );
+			case 'backup_source_mismatch':
+				return __( 'Not restored: this image was edited, renamed, or replaced after it was optimized, so its backup no longer matches its file. Nothing was changed.', 'slashimage-image-optimizer' );
 			case 'file_corrupt':
 				return __( 'File appears to be corrupted.', 'slashimage-image-optimizer' );
 			case 'file_unreadable':

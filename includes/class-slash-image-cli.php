@@ -260,6 +260,9 @@ class Slash_Image_CLI {
 			} elseif ( 'no_backup' === (string) ( $result['code'] ?? '' ) ) {
 				++$skipped;
 				WP_CLI::warning( sprintf( 'Attachment %d: no backup found — skipped.', $id ) );
+			} elseif ( 'backup_source_mismatch' === (string) ( $result['code'] ?? '' ) ) {
+				++$skipped;
+				WP_CLI::warning( sprintf( 'Attachment %d not restored. It was edited, renamed or replaced after it was optimized, so its backup no longer matches its file. Nothing was changed.', $id ) );
 			} else {
 				++$failed;
 				WP_CLI::warning( sprintf( 'Attachment %d: restore failed (%s).', $id, (string) ( $result['code'] ?? 'unknown' ) ) );
