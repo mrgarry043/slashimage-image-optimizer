@@ -180,10 +180,15 @@ class Slash_Image_Column {
 			return self::render_not_optimized( $attachment_id );
 		}
 
+		// The attachment's own format decides which variants are ever served: a
+		// WebP file's WebP is an alias of itself, and an AVIF file is served as-is.
+		// Everything below counts and headlines SERVED variants only, via
+		// Slash_Image_Media_Handler::variant_is_servable().
+		$source_format  = Slash_Image_Media_Handler::format_of_mime( get_post_mime_type( $attachment_id ) );
 		$mode_label     = self::compression_label( $data );
-		$saved_headline = self::headline_saved_percent( $data );
+		$saved_headline = self::headline_saved_percent( $data, $source_format );
 
-		// Headline — full size, best available format (AVIF → WebP → original).
+		// Headline — full size, best served format (AVIF → WebP → original).
 		// "Already optimal" when that best format yields no net saving (a genuine
 		// pre-optimized passthrough, or output not smaller than the input).
 		$is_optimal = ( $saved_headline < 0.01 );
@@ -217,14 +222,14 @@ class Slash_Image_Column {
 		}
 
 		// Combined modern-format counts: "+N AVIF · +N WebP" — only the formats
-		// actually generated, dot-separated. Omitted entirely when neither ran.
+		// actually served, dot-separated. Omitted entirely when neither is.
 		$variant_parts = array();
-		$avif_count    = self::variant_count( $data, 'avif' );
+		$avif_count    = self::variant_count( $data, 'avif', $source_format );
 		if ( $avif_count > 0 ) {
 			/* translators: %d: number of AVIF images generated (full size + thumbnails) */
 			$variant_parts[] = sprintf( __( '+%d AVIF', 'slashimage-image-optimizer' ), (int) $avif_count );
 		}
-		$webp_count = self::variant_count( $data, 'webp' );
+		$webp_count = self::variant_count( $data, 'webp', $source_format );
 		if ( $webp_count > 0 ) {
 			/* translators: %d: number of WebP images generated (full size + thumbnails) */
 			$variant_parts[] = sprintf( __( '+%d WebP', 'slashimage-image-optimizer' ), (int) $webp_count );
@@ -239,12 +244,12 @@ class Slash_Image_Column {
 		$detail   .= self::detail_row( __( 'Original size:', 'slashimage-image-optimizer' ), self::format_size_main_original( $data ), 'baseline' );
 		$detail   .= self::detail_row( __( 'New size:', 'slashimage-image-optimizer' ), self::format_size_main_optimized( $data ) );
 
-		// Full-size variant sizes (per_size 'full' entry), only when generated.
-		$avif_kb = self::full_variant_kb( $data, 'avif' );
+		// Full-size variant sizes (per_size 'full' entry), only when served.
+		$avif_kb = self::full_variant_kb( $data, 'avif', $source_format );
 		if ( $avif_kb > 0 ) {
 			$detail .= self::detail_row( __( 'AVIF size:', 'slashimage-image-optimizer' ), size_format( $avif_kb * 1024, 1 ) );
 		}
-		$webp_kb = self::full_variant_kb( $data, 'webp' );
+		$webp_kb = self::full_variant_kb( $data, 'webp', $source_format );
 		if ( $webp_kb > 0 ) {
 			$detail .= self::detail_row( __( 'WebP size:', 'slashimage-image-optimizer' ), size_format( $webp_kb * 1024, 1 ) );
 		}
@@ -456,9 +461,15 @@ class Slash_Image_Column {
 
 	/**
 	 * Full-size variant size in whole KB, read from the per_size 'full' entry.
-	 * Returns 0 when the variant wasn't generated (or per_size is absent).
+	 * Returns 0 when the variant wasn't generated, is never served for the full
+	 * size's format, or per_size is absent.
+	 *
+	 * @param array  $data          The _slash_image_data blob.
+	 * @param string $format        'webp' or 'avif'.
+	 * @param string $source_format The attachment's format, for entries that do not record one.
+	 * @return int
 	 */
-	private static function full_variant_kb( array $data, $format ) {
+	private static function full_variant_kb( array $data, $format, $source_format = '' ) {
 		if ( ! in_array( $format, array( 'webp', 'avif' ), true ) ) {
 			return 0;
 		}
@@ -467,21 +478,28 @@ class Slash_Image_Column {
 			return 0;
 		}
 		$full = $data['per_size'][ $key ];
+		if ( ! Slash_Image_Media_Handler::variant_is_servable( $format, Slash_Image_Media_Handler::per_size_format( $full, $source_format ) ) ) {
+			return 0;
+		}
 		return isset( $full[ $format . '_kb' ] ) ? (int) $full[ $format . '_kb' ] : 0;
 	}
 
 	/**
-	 * Headline saving percent — full size, best available format in priority
+	 * Headline saving percent — full size, best SERVED format in priority
 	 * AVIF → WebP → original format. Headlines the strongest single-format
-	 * saving for the main image.
-	 * Falls back to the original-format saving when no variant was generated.
+	 * saving a visitor actually receives for the main image.
+	 * Falls back to the original-format saving when no variant is served.
+	 *
+	 * @param array  $data          The _slash_image_data blob.
+	 * @param string $source_format The attachment's format, for entries that do not record one.
+	 * @return float
 	 */
-	private static function headline_saved_percent( array $data ) {
+	private static function headline_saved_percent( array $data, $source_format = '' ) {
 		$key  = Slash_Image_Media_Handler::FULL_SIZE_KEY;
 		$orig = isset( $data['per_size'][ $key ]['original_kb'] ) ? (int) $data['per_size'][ $key ]['original_kb'] : 0;
 		if ( $orig > 0 ) {
 			foreach ( array( 'avif', 'webp' ) as $format ) {
-				$variant_kb = self::full_variant_kb( $data, $format );
+				$variant_kb = self::full_variant_kb( $data, $format, $source_format );
 				if ( $variant_kb > 0 ) {
 					return ( ( $orig - $variant_kb ) / $orig ) * 100;
 				}
@@ -506,20 +524,35 @@ class Slash_Image_Column {
 		return 0;
 	}
 
-	private static function variant_count( array $data, $format ) {
-		$key = $format . '_count';
-		if ( isset( $data[ $key ] ) ) {
-			return (int) $data[ $key ];
-		}
+	/**
+	 * How many sizes have a SERVED variant in $format. Counted from per_size so
+	 * each size is judged by its own format: the stored webp_count/avif_count
+	 * include a WebP file's same-format alias and an AVIF file's WebP, neither of
+	 * which is ever served. A blob with no per_size falls back to the stored
+	 * count, gated on the attachment's own format.
+	 *
+	 * @param array  $data          The _slash_image_data blob.
+	 * @param string $format        'webp' or 'avif'.
+	 * @param string $source_format The attachment's format, for entries that do not record one.
+	 * @return int
+	 */
+	private static function variant_count( array $data, $format, $source_format = '' ) {
 		if ( ! empty( $data['per_size'] ) && is_array( $data['per_size'] ) ) {
 			$count    = 0;
 			$size_key = $format . '_kb';
 			foreach ( $data['per_size'] as $size ) {
-				if ( ! empty( $size[ $size_key ] ) ) {
+				if ( ! is_array( $size ) || empty( $size[ $size_key ] ) ) {
+					continue;
+				}
+				if ( Slash_Image_Media_Handler::variant_is_servable( $format, Slash_Image_Media_Handler::per_size_format( $size, $source_format ) ) ) {
 					++$count;
 				}
 			}
 			return $count;
+		}
+		$key = $format . '_count';
+		if ( isset( $data[ $key ] ) && Slash_Image_Media_Handler::variant_is_servable( $format, $source_format ) ) {
+			return (int) $data[ $key ];
 		}
 		return 0;
 	}
