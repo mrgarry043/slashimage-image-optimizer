@@ -2,9 +2,9 @@
 Contributors: slashimage
 Tags: image-optimization, compress-images, webp, avif, optimize-images
 Requires at least: 6.5
-Tested up to: 7.0.4
+Tested up to: 7.1.2
 Requires PHP: 7.4
-Stable tag: 1.2.1
+Stable tag: 1.2.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -147,6 +147,14 @@ For general bugs, please open a thread on the plugin support forum. For security
 
 == Changelog ==
 
+= 1.2.2 =
+* Fix: Full support for WordPress 7.1. On HTTPS sites, WordPress 7.1 lets Chrome, Edge and other Chromium browsers create an image's sizes in the browser when you upload in the block editor. SlashImage 1.2.1 could start before WordPress had saved those sizes, so the image was only partly optimized: its thumbnails were skipped, and for photos larger than 2560 pixels the main image your pages show was skipped too, while the full-size original WordPress keeps was compressed instead. SlashImage now waits until WordPress has saved every size, then optimizes all of them.
+* Fix: Images already affected show as optimized in the Media Library but have no "+N thumbnails optimized" line. If "Keep backup of originals" was on when they were optimized, click "Re-optimize with SlashImage" on each one. SlashImage puts the original back and optimizes every size, which counts the main image and each thumbnail toward your monthly allowance again. Images without a backup still display normally but stay partly optimized for now. A repair for them is planned for the next update, so until then do not click "Delete all backups" or turn on "Auto-delete backups".
+* Fix: WebP and AVIF uploads are handled properly. A WebP upload is compressed as WebP and gets an AVIF version only when that is smaller, and that AVIF version is now served to browsers that support it. An AVIF upload is compressed as AVIF and served as it is. SlashImage no longer writes a duplicate copy of a WebP upload in its own format, and the savings shown for these images now count only files visitors receive. Figures for existing WebP and AVIF images are corrected automatically in the background after you update, and AVIF versions made by earlier versions that are not smaller than the WebP are removed.
+* Fix: A WebP or AVIF version is no longer kept when it is not smaller than the optimized image, and an AVIF version is no longer kept when it is not smaller than the WebP version. Browsers that support modern formats no longer download a larger file than they need. This applies to images optimized from now on.
+* Fix: Restore is safer. If an image was edited, renamed or replaced after it was optimized, Restore now leaves it unchanged and explains why, instead of copying an out-of-date backup over the current file. For an image affected by the WordPress 7.1 issue above, Restore puts the original back where it came from. Restore also keeps WordPress 7.1's links to an uploaded HEIC photo's original file and to an animated GIF's video version.
+* Fix: "Optimize with SlashImage" on an image that is not optimized yet now says the image was queued, instead of saying the original was restored.
+
 = 1.2.1 =
 * Fix: The "WP-Cron is disabled" warning no longer appears on sites that run a real server cron job. SlashImage now detects background activity directly instead of inferring it from a setting, so a host with a system cron is recognised straight away.
 * Fix: Migration is now reliable on large media libraries. A long run no longer expires partway through and sends you back to the start, and each batch of images is kept inside a safe time limit so slower hosting cannot cut a request short.
@@ -174,6 +182,9 @@ For general bugs, please open a thread on the plugin support forum. For security
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.2 =
+Recommended for WordPress 7.1: block editor uploads in Chrome and Edge are now fully optimized, and images already affected can be fixed with Re-optimize if you keep backups. Also improves WebP and AVIF uploads and makes Restore safer.
 
 = 1.2.0 =
 Switching from ShortPixel or Imagify? The new Tools tab imports their optimization data and serves the WebP and AVIF files they already made. Also fixes WebP/AVIF delivery for images whose URLs carry a query string.
