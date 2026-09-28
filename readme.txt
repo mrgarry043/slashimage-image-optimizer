@@ -127,6 +127,9 @@ Yes. Each subsite is configured independently with its own API key and processin
 = What image formats are supported? =
 SlashImage optimizes JPEG, PNG, and GIF images, including every thumbnail size WordPress generates. It creates WebP and AVIF versions of your JPEGs and PNGs, and converts animated GIFs to animated WebP, all served automatically to modern browsers.
 
+= Are WebP and AVIF uploads optimized too? =
+Yes. They are compressed in their own format, and a WebP upload also gets an AVIF version for browsers that support it. An AVIF upload is already in the smallest format, so it is served as uploaded. The server rewrite delivery method (.htaccess) does not serve the AVIF version of a WebP upload; the default picture tag delivery does.
+
 = What happens if a large image times out? =
 Very large images (above roughly 100 megapixels) may hit timeout window. If that happens, the image is marked as failed and you can retry it individually. WordPress automatically scales images above 2560px on upload, so this only affects sites where that scaling is disabled.
 
