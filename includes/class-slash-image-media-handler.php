@@ -43,9 +43,88 @@ class Slash_Image_Media_Handler {
 	// the per-size loop instead of burning more API calls. The worker pauses the
 	// bulk run on invalid_key / payment_required (see maybe_halt_on_account_error).
 	const FATAL_ATTACHMENT_CODES = array( 'no_api_key', 'payment_required', 'invalid_key' );
+	// WordPress 7.1 client-side media processing: set on the upload's 'create'
+	// pass instead of enqueueing, while the browser is still generating and
+	// sideloading the sub-sizes. Value is the Unix time of that pass. Cleared by
+	// the next pass (the 'update' fired by /finalize), which then enqueues.
+	const META_AWAITING_FINALIZE_KEY = '_slash_image_awaiting_finalize';
+
+	/**
+	 * The REST request currently uploading an attachment for client-side
+	 * processing (POST /wp/v2/media with generate_sub_sizes=false), or null.
+	 * Held as the request object rather than a bool so a nested REST request
+	 * dispatched during the upload cannot clear it.
+	 *
+	 * @var WP_REST_Request|null
+	 */
+	private static $client_side_request = null;
 
 	public function __construct() {
-		add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 10, 2 );
+		add_filter( 'wp_generate_attachment_metadata', array( $this, 'process_attachment' ), 10, 3 );
+		add_filter( 'rest_request_before_callbacks', array( __CLASS__, 'note_client_side_upload' ), 10, 3 );
+		add_filter( 'rest_request_after_callbacks', array( __CLASS__, 'forget_client_side_upload' ), 10, 3 );
+	}
+
+	/**
+	 * Pure: is this the initial upload of a WordPress 7.1 client-side-processed
+	 * attachment? The block editor sends generate_sub_sizes=false when the
+	 * browser will make the sub-sizes itself; core then fires
+	 * wp_generate_attachment_metadata with 'create' BEFORE any sub-size exists.
+	 * Params are sanitized before the REST callbacks run, so the flag is a real
+	 * boolean here — the same strict comparison core's create_item() makes.
+	 *
+	 * @param mixed $request Request passed to the REST callbacks filters.
+	 * @return bool
+	 */
+	public static function is_client_side_upload_request( $request ) {
+		return $request instanceof WP_REST_Request
+			&& 'POST' === strtoupper( (string) $request->get_method() )
+			&& '/wp/v2/media' === untrailingslashit( (string) $request->get_route() )
+			&& false === $request['generate_sub_sizes'];
+	}
+
+	/**
+	 * rest_request_before_callbacks: remember a client-side upload request.
+	 *
+	 * @param mixed           $response Response so far (passed through).
+	 * @param array           $handler  Route handler.
+	 * @param WP_REST_Request $request  Request.
+	 * @return mixed
+	 */
+	public static function note_client_side_upload( $response, $handler, $request ) {
+		if ( self::is_client_side_upload_request( $request ) ) {
+			self::$client_side_request = $request;
+		}
+		return $response;
+	}
+
+	/**
+	 * rest_request_after_callbacks: forget the request once it has been handled.
+	 *
+	 * @param mixed           $response Response (passed through).
+	 * @param array           $handler  Route handler.
+	 * @param WP_REST_Request $request  Request.
+	 * @return mixed
+	 */
+	public static function forget_client_side_upload( $response, $handler, $request ) {
+		if ( $request === self::$client_side_request ) {
+			self::$client_side_request = null;
+		}
+		return $response;
+	}
+
+	/**
+	 * Pure: what a wp_generate_attachment_metadata pass should do. Only the
+	 * 'create' pass of a client-side upload is deferred; every other pass —
+	 * server-side uploads, /finalize's 'update', the post-process resume path —
+	 * enqueues as before.
+	 *
+	 * @param string $context            'create' or 'update'.
+	 * @param bool   $client_side_upload Whether a client-side upload request is in flight.
+	 * @return string 'defer' | 'enqueue'
+	 */
+	public static function upload_pass_action( $context, $client_side_upload ) {
+		return ( 'create' === (string) $context && $client_side_upload ) ? 'defer' : 'enqueue';
 	}
 
 	/**
@@ -342,12 +421,21 @@ class Slash_Image_Media_Handler {
 		return 0;
 	}
 
-	public function process_attachment( $metadata, $attachment_id ) {
+	public function process_attachment( $metadata, $attachment_id, $context = 'create' ) {
 		// Upload-time path. Returns immediately so the upload UI doesn't block.
 		// The actual API call happens later in the new-uploads cron / AJAX driver.
 		$attachment_id = (int) $attachment_id;
 		if ( $attachment_id <= 0 ) {
 			return $metadata;
+		}
+
+		$defer = ( 'defer' === self::upload_pass_action( $context, null !== self::$client_side_request ) );
+
+		// Any pass other than a deferred 'create' ends the wait: on WordPress 7.1
+		// /finalize fires this filter with 'update' once every client-generated
+		// sub-size is recorded.
+		if ( ! $defer ) {
+			self::clear_awaiting_finalize( $attachment_id );
 		}
 
 		// Skip if auto-optimize is disabled — user must trigger manually.
@@ -368,9 +456,30 @@ class Slash_Image_Media_Handler {
 			return $metadata;
 		}
 
+		// WordPress 7.1 client-side upload: no sub-size exists yet, and the browser
+		// may still replace the main file with a -scaled or rotated copy. Queueing
+		// now let the worker optimize the untouched original with no sub-sizes,
+		// before any of them arrived. Wait for /finalize's 'update' pass instead.
+		if ( $defer ) {
+			update_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, time() );
+			return $metadata;
+		}
+
 		Slash_Image_Bulk_Processor::enqueue_new_upload( $attachment_id );
 
 		return $metadata;
+	}
+
+	/**
+	 * Drop the awaiting-finalize marker, if any.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return void
+	 */
+	private static function clear_awaiting_finalize( $attachment_id ) {
+		if ( '' !== (string) get_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, true ) ) {
+			delete_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY );
+		}
 	}
 
 	/**
