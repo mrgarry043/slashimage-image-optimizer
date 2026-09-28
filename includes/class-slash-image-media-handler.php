@@ -239,6 +239,11 @@ class Slash_Image_Media_Handler {
 	 * do reach us (measured: a 2560px JPEG optimized to 106,020 bytes came back
 	 * with a 108,994-byte WebP and a 113,118-byte AVIF).
 	 *
+	 * An AVIF that is not smaller than the same size's WebP is dropped too.
+	 * <picture> lists AVIF first, so every browser that reads AVIF would take
+	 * it over the smaller WebP. Without it, those browsers get the WebP, and the
+	 * smallest served file is exactly what they receive.
+	 *
 	 * @param array $data            API result data (after strip_unservable_variants()).
 	 * @param int   $optimized_bytes Byte length of the same-size file served as the
 	 *                               original format.
@@ -248,17 +253,21 @@ class Slash_Image_Media_Handler {
 	public static function drop_oversized_variants( array $data, $optimized_bytes ) {
 		$dropped         = array();
 		$optimized_bytes = (int) $optimized_bytes;
-		if ( $optimized_bytes <= 0 ) {
-			return array( $data, $dropped );
+		if ( $optimized_bytes > 0 ) {
+			foreach ( array( 'webp', 'avif' ) as $variant ) {
+				if ( ! isset( $data['variants'][ $variant ]['bytes'] ) ) {
+					continue;
+				}
+				if ( strlen( (string) $data['variants'][ $variant ]['bytes'] ) >= $optimized_bytes ) {
+					unset( $data['variants'][ $variant ] );
+					$dropped[ $variant ] = 'not_smaller_than_optimized';
+				}
+			}
 		}
-		foreach ( array( 'webp', 'avif' ) as $variant ) {
-			if ( ! isset( $data['variants'][ $variant ]['bytes'] ) ) {
-				continue;
-			}
-			if ( strlen( (string) $data['variants'][ $variant ]['bytes'] ) >= $optimized_bytes ) {
-				unset( $data['variants'][ $variant ] );
-				$dropped[ $variant ] = 'not_smaller_than_optimized';
-			}
+		if ( isset( $data['variants']['avif']['bytes'], $data['variants']['webp']['bytes'] )
+			&& strlen( (string) $data['variants']['avif']['bytes'] ) >= strlen( (string) $data['variants']['webp']['bytes'] ) ) {
+			unset( $data['variants']['avif'] );
+			$dropped['avif'] = 'not_smaller_than_webp';
 		}
 		return array( $data, $dropped );
 	}
