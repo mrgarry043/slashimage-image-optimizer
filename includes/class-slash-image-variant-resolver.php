@@ -183,14 +183,26 @@ class Slash_Image_Variant_Resolver {
 		if ( isset( $this->cache[ $path ] ) ) {
 			return $this->cache[ $path ];
 		}
-		// A source is never its own variant: photo.webp needs no WebP <source>.
-		// Decided before any stat call, and it also keeps the photo.webp.webp
-		// duplicates written before 1.2.2 from being served.
-		$own                  = strtolower( (string) pathinfo( $path, PATHINFO_EXTENSION ) );
-		$result               = array(
-			'webp' => ( 'webp' === $own ) ? false : $this->locate( $path, 'webp' ),
-			'avif' => ( 'avif' === $own ) ? false : $this->locate( $path, 'avif' ),
-		);
+		// Decided before any stat call. Mirrors
+		// Slash_Image_Media_Handler::variant_is_servable().
+		//  - A source is never its own variant: photo.webp needs no WebP <source>,
+		//    and the photo.webp.webp duplicates written before 1.2.2 stay unserved.
+		//  - An AVIF source gets no variants at all. AVIF is already the smallest
+		//    format served, and a WebP <source> ahead of <img src="x.avif"> would
+		//    make every browser that reads both download the WebP instead, which
+		//    can be the larger file.
+		$own = strtolower( (string) pathinfo( $path, PATHINFO_EXTENSION ) );
+		if ( 'avif' === $own ) {
+			$result = array(
+				'webp' => false,
+				'avif' => false,
+			);
+		} else {
+			$result = array(
+				'webp' => ( 'webp' === $own ) ? false : $this->locate( $path, 'webp' ),
+				'avif' => $this->locate( $path, 'avif' ),
+			);
+		}
 		$this->cache[ $path ] = $result;
 		return $result;
 	}

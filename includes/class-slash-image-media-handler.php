@@ -132,13 +132,32 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
-	 * Pure: the API options for one target file.
+	 * Pure: can a variant in $variant_format ever be served for a file in
+	 * $source_format? Mirrors Slash_Image_Variant_Resolver::variants_for().
 	 *
-	 * A variant in the file's own format is the same file again (the API aliases
-	 * it to original_format, identical bytes), so it is never requested. Decided
-	 * per FILE rather than per attachment: a site that maps sub-size output
-	 * formats (image_editor_output_format) can give a JPEG attachment WebP
-	 * sub-sizes.
+	 * - Never in the file's own format: the API returns it aliased to
+	 *   original_format, the same bytes again.
+	 * - Never for an AVIF file: AVIF is already the smallest format served, and a
+	 *   WebP <source> ahead of <img src="x.avif"> would make every browser that
+	 *   reads both download the WebP instead. The API keeps a variant whenever it
+	 *   beats the INPUT, so that WebP can be larger than the optimized AVIF.
+	 *
+	 * @param string $variant_format 'webp' or 'avif'.
+	 * @param string $source_format  format_of_path() of the file.
+	 * @return bool
+	 */
+	public static function variant_is_servable( $variant_format, $source_format ) {
+		if ( $variant_format === $source_format ) {
+			return false;
+		}
+		return 'avif' !== $source_format;
+	}
+
+	/**
+	 * Pure: the API options for one target file. A variant that can never be
+	 * served is never requested. Decided per FILE rather than per attachment: a
+	 * site that maps sub-size output formats (image_editor_output_format) can give
+	 * a JPEG attachment WebP sub-sizes.
 	 *
 	 * @param array  $options     Options shared by every size of the attachment.
 	 * @param string $target_path The file about to be sent.
@@ -146,26 +165,27 @@ class Slash_Image_Media_Handler {
 	 */
 	public static function options_for_target( array $options, $target_path ) {
 		$format = self::format_of_path( $target_path );
-		if ( 'webp' === $format ) {
-			$options['generate_webp'] = false;
-		}
-		if ( 'avif' === $format ) {
-			$options['generate_avif'] = false;
+		foreach ( array( 'webp', 'avif' ) as $variant ) {
+			if ( ! self::variant_is_servable( $variant, $format ) ) {
+				$options[ 'generate_' . $variant ] = false;
+			}
 		}
 		return $options;
 	}
 
 	/**
-	 * Pure: drop a variant in the target's own format from an API result, so it
-	 * is neither written to disk nor counted as a separate saving.
+	 * Pure: drop any variant that can never be served from an API result, so it
+	 * is neither written to disk nor counted as a saving.
 	 *
 	 * @param array  $data   The API result's data.
 	 * @param string $format The target file's format (format_of_path()).
 	 * @return array
 	 */
-	public static function strip_same_format_variants( array $data, $format ) {
-		if ( in_array( $format, array( 'webp', 'avif' ), true ) && isset( $data['variants'][ $format ] ) ) {
-			unset( $data['variants'][ $format ] );
+	public static function strip_unservable_variants( array $data, $format ) {
+		foreach ( array( 'webp', 'avif' ) as $variant ) {
+			if ( isset( $data['variants'][ $variant ] ) && ! self::variant_is_servable( $variant, $format ) ) {
+				unset( $data['variants'][ $variant ] );
+			}
 		}
 		return $data;
 	}
@@ -790,7 +810,7 @@ class Slash_Image_Media_Handler {
 				continue;
 			}
 
-			$data         = self::strip_same_format_variants( $api_result['data'], $format );
+			$data         = self::strip_unservable_variants( $api_result['data'], $format );
 			$write_result = $instance->apply_variants( $attachment_id, $size_key, $abs_path, $data );
 
 			$variant_kb = function ( $variant ) {
@@ -1061,9 +1081,10 @@ class Slash_Image_Media_Handler {
 			if ( ! isset( $variants[ $variant_key ]['bytes'] ) ) {
 				continue;
 			}
-			// Never write a same-format sibling (photo.webp.webp): it would be the
-			// file written above, byte for byte, and can never be served.
-			if ( $variant_key === $own_format ) {
+			// Never write a sibling that can never be served: a same-format copy
+			// (photo.webp.webp, the file written above byte for byte) or any
+			// variant of an AVIF file.
+			if ( ! self::variant_is_servable( $variant_key, $own_format ) ) {
 				continue;
 			}
 			$variant_path = $original_path . '.' . $variant_key;
