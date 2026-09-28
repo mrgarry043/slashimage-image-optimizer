@@ -970,15 +970,7 @@ class Slash_Image_Media_Library {
 			? self::sanitize_mode( sanitize_key( wp_unslash( $_GET['compression_mode'] ) ) ) // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 			: null;
 
-		$result = self::enqueue_reoptimize( $id, $mode );
-
-		if ( ! empty( $result['ok'] ) ) {
-			$code = 'reoptimize_done';
-		} elseif ( 'no_backup' === ( $result['code'] ?? '' ) ) {
-			$code = 'reoptimize_no_backup';
-		} else {
-			$code = 'reoptimize_failed';
-		}
+		$code = self::reoptimize_notice_code( self::enqueue_reoptimize( $id, $mode ) );
 
 		wp_safe_redirect(
 			add_query_arg(
@@ -1112,7 +1104,33 @@ class Slash_Image_Media_Library {
 		Slash_Image_Worker::schedule_cron();
 		Slash_Image_Loopback::maybe_start_chain();
 
-		return array( 'ok' => true );
+		return array(
+			'ok'       => true,
+			'restored' => $is_optimized,
+		);
+	}
+
+	/**
+	 * Pure: the admin notice for an enqueue_reoptimize() result. The same row
+	 * action reads "Optimize" on an image that is not optimized yet, where
+	 * nothing is restored, so only a restore-first run may say the original was
+	 * restored.
+	 *
+	 * @param array $result enqueue_reoptimize() result.
+	 * @return string Notice code for render_notice().
+	 */
+	public static function reoptimize_notice_code( array $result ) {
+		if ( ! empty( $result['ok'] ) ) {
+			return ! empty( $result['restored'] ) ? 'reoptimize_done' : 'optimize_queued';
+		}
+		switch ( (string) ( $result['code'] ?? '' ) ) {
+			case 'no_backup':
+				return 'reoptimize_no_backup';
+			case 'backup_source_mismatch':
+				return 'restore_mismatch';
+			default:
+				return 'reoptimize_failed';
+		}
 	}
 
 	public function handle_restore() {
@@ -1274,6 +1292,9 @@ class Slash_Image_Media_Library {
 				break;
 			case 'reoptimize_done':
 				$msg = __( 'Original restored — queued for re-optimization.', 'slashimage-image-optimizer' ) . ' ' . Slash_Image_Admin::cache_purge_reminder();
+				break;
+			case 'optimize_queued':
+				$msg = __( 'Queued for optimization.', 'slashimage-image-optimizer' ) . ' ' . Slash_Image_Admin::cache_purge_reminder();
 				break;
 			case 'reoptimize_no_backup':
 				$kind = 'error';
