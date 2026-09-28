@@ -2,7 +2,7 @@
 Contributors: slashimage
 Tags: image-optimization, compress-images, webp, avif, optimize-images
 Requires at least: 6.5
-Tested up to: 7.1.2
+Tested up to: 7.1
 Requires PHP: 7.4
 Stable tag: 1.2.2
 License: GPLv2 or later
