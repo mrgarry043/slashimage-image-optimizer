@@ -435,6 +435,28 @@ class Slash_Image_Worker {
 			return 'silent';
 		}
 
+		// WordPress 7.1 client-side upload not finalized yet: the sub-sizes are
+		// still arriving and the main file may yet be swapped for a -scaled copy.
+		// process_attachment() defers these, but a bulk run or a manual Optimize
+		// can still reach one mid-upload. Finish the row as an informational skip;
+		// /finalize's 'update' pass queues the attachment again.
+		$awaiting = Slash_Image_Media_Handler::awaiting_finalize_status( $attachment_id );
+		if ( 'fresh' === $awaiting ) {
+			delete_post_meta( $attachment_id, Slash_Image_Bulk_Processor::STATUS_META_KEY );
+			Slash_Image_Queue::complete( $row_id, 'awaiting_finalize' );
+			// /finalize may have cleared the marker while this row was claimed, in
+			// which case its enqueue() saw the claimed row and did nothing. Queue
+			// again so that pass is not lost.
+			if ( '' === Slash_Image_Media_Handler::awaiting_finalize_status( $attachment_id ) ) {
+				Slash_Image_Bulk_Processor::enqueue_new_upload( $attachment_id );
+			}
+			return 'silent';
+		}
+		if ( 'stale' === $awaiting ) {
+			// The browser never finalized (tab closed, crash): optimize what exists.
+			Slash_Image_Media_Handler::clear_awaiting_finalize( $attachment_id );
+		}
+
 		// Custom-exclusions gate. Filter precedes setting check so power
 		// users with regex needs can fully override.
 		$exclusion = Slash_Image_Exclusions::evaluate_attachment( $attachment_id );

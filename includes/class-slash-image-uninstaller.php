@@ -95,6 +95,7 @@ class Slash_Image_Uninstaller {
 		'_slash_image_backup',
 		'_slash_image_status',
 		'_slash_image_mode_override',
+		'_slash_image_awaiting_finalize',
 		// Flat stats fields.
 		'_slash_image_saved_bytes',
 		'_slash_image_original_bytes',

@@ -48,6 +48,10 @@ class Slash_Image_Media_Handler {
 	// sideloading the sub-sizes. Value is the Unix time of that pass. Cleared by
 	// the next pass (the 'update' fired by /finalize), which then enqueues.
 	const META_AWAITING_FINALIZE_KEY = '_slash_image_awaiting_finalize';
+	// How long a marker holds the worker off, in seconds (filter:
+	// slash_image_awaiting_finalize_ttl). Past it the upload is treated as
+	// abandoned (the browser never finalized) and the marker is ignored.
+	const AWAITING_FINALIZE_TTL = 900;
 
 	/**
 	 * The REST request currently uploading an attachment for client-side
@@ -471,12 +475,47 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
+	 * Pure: classify an awaiting-finalize marker.
+	 *
+	 * @param mixed $marked_at Marker value (Unix time), or '' when absent.
+	 * @param int   $now       Current Unix time.
+	 * @param int   $ttl       Seconds a marker stays fresh.
+	 * @return string '' (no marker) | 'fresh' (browser still sideloading) | 'stale' (abandoned).
+	 */
+	public static function awaiting_finalize_state( $marked_at, $now, $ttl ) {
+		$marked_at = (int) $marked_at;
+		if ( $marked_at <= 0 ) {
+			return '';
+		}
+		return ( (int) $now - $marked_at ) < max( 0, (int) $ttl ) ? 'fresh' : 'stale';
+	}
+
+	/**
+	 * An attachment's awaiting-finalize state, read past this request's meta
+	 * cache: a worker can hold the attachment's meta from before /finalize ran in
+	 * another request.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return string See awaiting_finalize_state().
+	 */
+	public static function awaiting_finalize_status( $attachment_id ) {
+		$attachment_id = (int) $attachment_id;
+		wp_cache_delete( $attachment_id, 'post_meta' );
+		$ttl = (int) apply_filters( 'slash_image_awaiting_finalize_ttl', self::AWAITING_FINALIZE_TTL );
+		return self::awaiting_finalize_state(
+			get_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, true ),
+			time(),
+			$ttl
+		);
+	}
+
+	/**
 	 * Drop the awaiting-finalize marker, if any.
 	 *
 	 * @param int $attachment_id Attachment post ID.
 	 * @return void
 	 */
-	private static function clear_awaiting_finalize( $attachment_id ) {
+	public static function clear_awaiting_finalize( $attachment_id ) {
 		if ( '' !== (string) get_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY, true ) ) {
 			delete_post_meta( $attachment_id, self::META_AWAITING_FINALIZE_KEY );
 		}
