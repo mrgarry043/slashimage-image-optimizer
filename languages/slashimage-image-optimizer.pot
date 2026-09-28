@@ -2,14 +2,14 @@
 # This file is distributed under the GPLv2 or later.
 msgid ""
 msgstr ""
-"Project-Id-Version: SlashImage - Image Optimizer 1.2.1\n"
+"Project-Id-Version: SlashImage - Image Optimizer 1.2.2\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/slashimage-image-optimizer\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-08-14T22:37:06+00:00\n"
+"POT-Creation-Date: 2026-09-28T10:38:53+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: slashimage-image-optimizer\n"
@@ -59,7 +59,7 @@ msgid "Optimization failed."
 msgstr ""
 
 #: admin/views/attachment-meta-box.php:84
-#: includes/class-slash-image-column.php:387
+#: includes/class-slash-image-column.php:392
 msgid "Upgrade for higher size limits →"
 msgstr ""
 
@@ -79,7 +79,7 @@ msgstr ""
 
 #: admin/views/attachment-meta-box.php:140
 #: includes/class-slash-image-admin.php:204
-#: includes/class-slash-image-column.php:373
+#: includes/class-slash-image-column.php:378
 #: includes/class-slash-image-media-library.php:384
 msgid "Not optimized"
 msgstr ""
@@ -428,17 +428,17 @@ msgid "Recommended"
 msgstr ""
 
 #: admin/views/settings-page.php:216
-#: includes/class-slash-image-column.php:531
+#: includes/class-slash-image-column.php:565
 msgid "Lossy"
 msgstr ""
 
 #: admin/views/settings-page.php:217
-#: includes/class-slash-image-column.php:533
+#: includes/class-slash-image-column.php:567
 msgid "Glossy"
 msgstr ""
 
 #: admin/views/settings-page.php:218
-#: includes/class-slash-image-column.php:535
+#: includes/class-slash-image-column.php:569
 msgid "Lossless"
 msgstr ""
 
@@ -951,8 +951,8 @@ msgstr ""
 
 #: includes/class-slash-image-admin.php:201
 #: includes/class-slash-image-column.php:63
-#: includes/class-slash-image-column.php:344
-#: includes/class-slash-image-column.php:400
+#: includes/class-slash-image-column.php:349
+#: includes/class-slash-image-column.php:405
 msgid "Optimizing…"
 msgstr ""
 
@@ -965,7 +965,7 @@ msgid "Couldn't start optimization, please try again."
 msgstr ""
 
 #: includes/class-slash-image-admin.php:206
-#: includes/class-slash-image-media-library.php:1018
+#: includes/class-slash-image-media-library.php:1012
 msgid "Re-optimization could not be started."
 msgstr ""
 
@@ -973,7 +973,7 @@ msgstr ""
 #: includes/class-slash-image-bulk-page.php:119
 #: includes/class-slash-image-media-library.php:162
 #: includes/class-slash-image-media-library.php:227
-#: includes/class-slash-image-media-library.php:1016
+#: includes/class-slash-image-media-library.php:1008
 msgid "Add an API key to start optimizing."
 msgstr ""
 
@@ -1053,7 +1053,7 @@ msgid "Key was rejected by the API. Double-check that you copied the entire key.
 msgstr ""
 
 #: includes/class-slash-image-admin.php:277
-#: includes/class-slash-image-bulk-processor.php:942
+#: includes/class-slash-image-bulk-processor.php:953
 msgid "Too many requests - please wait a moment and try again."
 msgstr ""
 
@@ -1478,60 +1478,64 @@ msgstr ""
 msgid "Pausing…"
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:905
+#: includes/class-slash-image-bulk-processor.php:914
 msgid "Every minute (SlashImage worker)"
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:918
+#: includes/class-slash-image-bulk-processor.php:927
 msgid "File type not supported."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:920
-#: includes/class-slash-image-bulk-processor.php:924
+#: includes/class-slash-image-bulk-processor.php:929
+#: includes/class-slash-image-bulk-processor.php:933
 msgid "File is too large to optimize."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:922
+#: includes/class-slash-image-bulk-processor.php:931
 msgid "File exceeds the 3 MB limit on the Free plan. Upgrade for higher limits."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:926
+#: includes/class-slash-image-bulk-processor.php:935
 msgid "This GIF is too large to optimize."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:928
+#: includes/class-slash-image-bulk-processor.php:937
+msgid "Not restored: this image was edited, renamed, or replaced after it was optimized, so its backup no longer matches its file. Nothing was changed."
+msgstr ""
+
+#: includes/class-slash-image-bulk-processor.php:939
 msgid "File appears to be corrupted."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:930
+#: includes/class-slash-image-bulk-processor.php:941
 msgid "File could not be read from disk."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:932
+#: includes/class-slash-image-bulk-processor.php:943
 msgid "Could not connect to the optimization service. Your host may be blocking outbound requests."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:934
+#: includes/class-slash-image-bulk-processor.php:945
 msgid "Request timed out - you can retry again."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:936
+#: includes/class-slash-image-bulk-processor.php:947
 msgid "You have used all your credits. Upgrade your plan to continue."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:938
+#: includes/class-slash-image-bulk-processor.php:949
 msgid "API key is invalid or has been revoked."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:940
+#: includes/class-slash-image-bulk-processor.php:951
 msgid "No API key configured."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:944
+#: includes/class-slash-image-bulk-processor.php:955
 msgid "Optimization failed. Please try again."
 msgstr ""
 
-#: includes/class-slash-image-bulk-processor.php:946
+#: includes/class-slash-image-bulk-processor.php:957
 msgid "An unexpected error occurred."
 msgstr ""
 
@@ -1540,27 +1544,27 @@ msgid "Restoring…"
 msgstr ""
 
 #: includes/class-slash-image-column.php:95
-#: includes/class-slash-image-column.php:367
+#: includes/class-slash-image-column.php:372
 #: includes/class-slash-image-media-library.php:504
 msgid "Format not supported"
 msgstr ""
 
-#: includes/class-slash-image-column.php:192
+#: includes/class-slash-image-column.php:197
 msgid "Already optimal"
 msgstr ""
 
 #. translators: %s: best full-size saving percent (AVIF, WebP, or original format)
-#: includes/class-slash-image-column.php:197
+#: includes/class-slash-image-column.php:202
 #, php-format
 msgid "Reduced by %s"
 msgstr ""
 
-#: includes/class-slash-image-column.php:205
+#: includes/class-slash-image-column.php:210
 msgid "PNG → JPEG conversion"
 msgstr ""
 
 #. translators: %d: thumbnail count
-#: includes/class-slash-image-column.php:213
+#: includes/class-slash-image-column.php:218
 #, php-format
 msgid "+%d thumbnail optimized"
 msgid_plural "+%d thumbnails optimized"
@@ -1568,73 +1572,73 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of AVIF images generated (full size + thumbnails)
-#: includes/class-slash-image-column.php:225
+#: includes/class-slash-image-column.php:230
 #, php-format
 msgid "+%d AVIF"
 msgstr ""
 
 #. translators: %d: number of WebP images generated (full size + thumbnails)
-#: includes/class-slash-image-column.php:230
+#: includes/class-slash-image-column.php:235
 #, php-format
 msgid "+%d WebP"
 msgstr ""
 
-#: includes/class-slash-image-column.php:239
+#: includes/class-slash-image-column.php:244
 msgid "Original size:"
 msgstr ""
 
-#: includes/class-slash-image-column.php:240
+#: includes/class-slash-image-column.php:245
 msgid "New size:"
 msgstr ""
 
-#: includes/class-slash-image-column.php:245
+#: includes/class-slash-image-column.php:250
 msgid "AVIF size:"
 msgstr ""
 
-#: includes/class-slash-image-column.php:249
+#: includes/class-slash-image-column.php:254
 msgid "WebP size:"
 msgstr ""
 
-#: includes/class-slash-image-column.php:254
+#: includes/class-slash-image-column.php:259
 msgid "Overall saving:"
 msgstr ""
 
-#: includes/class-slash-image-column.php:257
+#: includes/class-slash-image-column.php:262
 msgid "Saving across the full image and all thumbnail sizes"
 msgstr ""
 
-#: includes/class-slash-image-column.php:265
+#: includes/class-slash-image-column.php:270
 msgid "View details"
 msgstr ""
 
-#: includes/class-slash-image-column.php:266
+#: includes/class-slash-image-column.php:271
 msgid "Hide details"
 msgstr ""
 
-#: includes/class-slash-image-column.php:282
+#: includes/class-slash-image-column.php:287
 msgid "Optimize"
 msgstr ""
 
-#: includes/class-slash-image-column.php:298
-#: includes/class-slash-image-column.php:315
+#: includes/class-slash-image-column.php:303
+#: includes/class-slash-image-column.php:320
 msgid "Retry"
 msgstr ""
 
-#: includes/class-slash-image-column.php:318
+#: includes/class-slash-image-column.php:323
 msgid "Stalled - retry?"
 msgstr ""
 
-#: includes/class-slash-image-column.php:333
+#: includes/class-slash-image-column.php:338
 msgid "Paused - reconnect your API key"
 msgstr ""
 
-#: includes/class-slash-image-column.php:349
+#: includes/class-slash-image-column.php:354
 #: includes/class-slash-image-media-library.php:383
 msgid "Excluded"
 msgstr ""
 
 #. translators: %s: matched exclusion pattern
-#: includes/class-slash-image-column.php:352
+#: includes/class-slash-image-column.php:357
 #, php-format
 msgid "Excluded (matches: %s)"
 msgstr ""
@@ -1674,24 +1678,24 @@ msgstr ""
 msgid "Restore originals"
 msgstr ""
 
-#: includes/class-slash-image-media-library.php:1014
-#: includes/class-slash-image-media-library.php:1272
+#: includes/class-slash-image-media-library.php:1006
+#: includes/class-slash-image-media-library.php:1301
 msgid "Original backup not found. Restore the original file manually before re-optimizing."
 msgstr ""
 
-#: includes/class-slash-image-media-library.php:1139
-#: includes/class-slash-image-media-library.php:1289
+#: includes/class-slash-image-media-library.php:1165
+#: includes/class-slash-image-media-library.php:1322
 msgid "You do not have permission to do that."
 msgstr ""
 
 #. translators: %1$d: restored count, %2$d: failed count
-#: includes/class-slash-image-media-library.php:1185
+#: includes/class-slash-image-media-library.php:1211
 #, php-format
 msgid "Restored %1$d attachment(s). %2$d could not be restored."
 msgstr ""
 
 #. translators: %d: number of attachments restored
-#: includes/class-slash-image-media-library.php:1188
+#: includes/class-slash-image-media-library.php:1214
 #, php-format
 msgid "Restored %d attachment."
 msgid_plural "Restored %d attachments."
@@ -1699,7 +1703,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of images the user selected
-#: includes/class-slash-image-media-library.php:1203
+#: includes/class-slash-image-media-library.php:1229
 #, php-format
 msgid "%d selected image was migrated from another optimizer, so SlashImage has no original to restore."
 msgid_plural "None of the %d selected images has a backup to restore - they were migrated from another optimizer, so SlashImage has no originals for them."
@@ -1707,7 +1711,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of images the user selected
-#: includes/class-slash-image-media-library.php:1214
+#: includes/class-slash-image-media-library.php:1240
 #, php-format
 msgid "%d selected image has no backup to restore."
 msgid_plural "None of the %d selected images has a backup to restore."
@@ -1715,13 +1719,13 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %1$d: number queued for restore, %2$d: number the user selected
-#: includes/class-slash-image-media-library.php:1233
+#: includes/class-slash-image-media-library.php:1259
 #, php-format
 msgid "Queued %1$d of %2$d selected images for restore."
 msgstr ""
 
 #. translators: %d: number of images skipped
-#: includes/class-slash-image-media-library.php:1241
+#: includes/class-slash-image-media-library.php:1267
 #, php-format
 msgid "%d was migrated from another optimizer and has no original to restore."
 msgid_plural "%d were migrated from another optimizer and have no originals to restore."
@@ -1729,7 +1733,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of images skipped
-#: includes/class-slash-image-media-library.php:1252
+#: includes/class-slash-image-media-library.php:1278
 #, php-format
 msgid "%d has no backup and was skipped."
 msgid_plural "%d have no backup and were skipped."
@@ -1737,36 +1741,40 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. translators: %d: number of attachments queued for restore
-#: includes/class-slash-image-media-library.php:1265
+#: includes/class-slash-image-media-library.php:1291
 #, php-format
 msgid "Queued %d image for restore. It will appear restored as soon as it finishes."
 msgid_plural "Queued %d images for restore. They will appear restored as each one finishes."
 msgstr[0] ""
 msgstr[1] ""
 
-#: includes/class-slash-image-media-library.php:1268
+#: includes/class-slash-image-media-library.php:1294
 msgid "Original restored — queued for re-optimization."
 msgstr ""
 
-#: includes/class-slash-image-media-library.php:1276
+#: includes/class-slash-image-media-library.php:1297
+msgid "Queued for optimization."
+msgstr ""
+
+#: includes/class-slash-image-media-library.php:1305
 msgid "Re-optimization failed. Check the Media Library status column for details."
 msgstr ""
 
-#: includes/class-slash-image-media-library.php:1280
+#: includes/class-slash-image-media-library.php:1309
 msgid "Restore failed. The backup may be missing or unwritable."
 msgstr ""
 
 #. translators: %d: number of attachments selected
-#: includes/class-slash-image-media-library.php:1285
+#: includes/class-slash-image-media-library.php:1318
 #, php-format
 msgid "Cannot restore %d attachments at once. Please select fewer than 500, or use Media → SlashImage → Restore all."
 msgstr ""
 
-#: includes/class-slash-image-media-library.php:1293
+#: includes/class-slash-image-media-library.php:1326
 msgid "That attachment could not be found."
 msgstr ""
 
-#: includes/class-slash-image-media-library.php:1319
+#: includes/class-slash-image-media-library.php:1352
 msgid "SlashImage Status"
 msgstr ""
 
@@ -1802,7 +1810,7 @@ msgstr ""
 msgid "Original (full size)"
 msgstr ""
 
-#: includes/class-slash-image-worker.php:480
+#: includes/class-slash-image-worker.php:502
 msgid "Unknown error."
 msgstr ""
 
