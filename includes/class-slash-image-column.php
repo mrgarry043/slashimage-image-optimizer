@@ -485,27 +485,28 @@ class Slash_Image_Column {
 	}
 
 	/**
-	 * Headline saving percent — full size, best SERVED format in priority
-	 * AVIF → WebP → original format. Headlines the strongest single-format
-	 * saving a visitor actually receives for the main image.
-	 * Falls back to the original-format saving when no variant is served.
+	 * Headline saving percent — full size, the largest saving among the files
+	 * SERVED for it: the optimized original, its WebP, its AVIF. Same rule as
+	 * Slash_Image_Media_Handler::best_format_bytes(), with no assumption that
+	 * AVIF < WebP < original.
 	 *
 	 * @param array  $data          The _slash_image_data blob.
 	 * @param string $source_format The attachment's format, for entries that do not record one.
 	 * @return float
 	 */
 	private static function headline_saved_percent( array $data, $source_format = '' ) {
+		$best = self::main_saved_percent( $data );
 		$key  = Slash_Image_Media_Handler::FULL_SIZE_KEY;
 		$orig = isset( $data['per_size'][ $key ]['original_kb'] ) ? (int) $data['per_size'][ $key ]['original_kb'] : 0;
 		if ( $orig > 0 ) {
 			foreach ( array( 'avif', 'webp' ) as $format ) {
 				$variant_kb = self::full_variant_kb( $data, $format, $source_format );
 				if ( $variant_kb > 0 ) {
-					return ( ( $orig - $variant_kb ) / $orig ) * 100;
+					$best = max( $best, ( ( $orig - $variant_kb ) / $orig ) * 100 );
 				}
 			}
 		}
-		return self::main_saved_percent( $data );
+		return $best;
 	}
 
 	private static function thumbnails_processed( array $data ) {

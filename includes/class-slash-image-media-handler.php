@@ -230,6 +230,40 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
+	 * Pure: drop any variant that is not smaller than the optimized file served
+	 * in its place.
+	 *
+	 * <picture> hands a browser the variant whenever one exists, so a variant at
+	 * or above the optimized file's size costs visitors bytes instead of saving
+	 * them. The API only omits a variant that is larger than the INPUT, so these
+	 * do reach us (measured: a 2560px JPEG optimized to 106,020 bytes came back
+	 * with a 108,994-byte WebP and a 113,118-byte AVIF).
+	 *
+	 * @param array $data            API result data (after strip_unservable_variants()).
+	 * @param int   $optimized_bytes Byte length of the same-size file served as the
+	 *                               original format.
+	 * @return array{0:array,1:array<string,string>} [ data without those variants,
+	 *                                                variant => reason it was dropped ].
+	 */
+	public static function drop_oversized_variants( array $data, $optimized_bytes ) {
+		$dropped         = array();
+		$optimized_bytes = (int) $optimized_bytes;
+		if ( $optimized_bytes <= 0 ) {
+			return array( $data, $dropped );
+		}
+		foreach ( array( 'webp', 'avif' ) as $variant ) {
+			if ( ! isset( $data['variants'][ $variant ]['bytes'] ) ) {
+				continue;
+			}
+			if ( strlen( (string) $data['variants'][ $variant ]['bytes'] ) >= $optimized_bytes ) {
+				unset( $data['variants'][ $variant ] );
+				$dropped[ $variant ] = 'not_smaller_than_optimized';
+			}
+		}
+		return array( $data, $dropped );
+	}
+
+	/**
 	 * Pure: what a wp_generate_attachment_metadata pass should do.
 	 *
 	 * - 'defer': the 'create' pass of a client-side upload. No sub-size exists
@@ -908,7 +942,15 @@ class Slash_Image_Media_Handler {
 				continue;
 			}
 
-			$data         = self::strip_unservable_variants( $api_result['data'], $format );
+			$data = self::strip_unservable_variants( $api_result['data'], $format );
+
+			// A variant must beat the file served in its place: the optimized
+			// output being written (or, pre-optimized, the input left as-is).
+			$served_bytes           = isset( $data['variants']['original_format']['bytes'] )
+				? strlen( (string) $data['variants']['original_format']['bytes'] )
+				: (int) wp_filesize( $abs_path );
+			list( $data, $dropped ) = self::drop_oversized_variants( $data, $served_bytes );
+
 			$write_result = $instance->apply_variants( $attachment_id, $size_key, $abs_path, $data );
 
 			$variant_kb = function ( $variant ) {
@@ -928,6 +970,10 @@ class Slash_Image_Media_Handler {
 				'wrote'                 => $write_result['wrote'],
 				'write_failed'          => $write_result['failed'],
 			);
+			if ( ! empty( $dropped ) ) {
+				// Not written, not counted: say why, for the column and support.
+				$per_size[ $size_key ]['variants_dropped'] = $dropped;
+			}
 
 			$totals['original_kb']  += $per_size[ $size_key ]['original_kb'];
 			$totals['optimized_kb'] += $per_size[ $size_key ]['optimized_kb'];
@@ -1141,9 +1187,10 @@ class Slash_Image_Media_Handler {
 	}
 
 	/**
-	 * Pure: the bytes a modern browser downloads for this attachment, summed over
-	 * its processed sizes. Per size, the first SERVED format of AVIF, then WebP,
-	 * then the optimized file itself. A variant that is never served
+	 * Pure: best-format bytes for this attachment, summed over its processed
+	 * sizes. Per size, the SMALLEST served file among the optimized original,
+	 * its WebP and its AVIF, with no assumption that AVIF < WebP < original: the
+	 * encoders do not guarantee it. A variant that is never served
 	 * (variant_is_servable()) never counts: not a WebP file's same-format alias,
 	 * and nothing at all for an AVIF file, which is served as-is.
 	 *
@@ -1161,14 +1208,21 @@ class Slash_Image_Media_Handler {
 			if ( ! is_array( $entry ) ) {
 				continue;
 			}
-			$format = self::per_size_format( $entry, $default_format );
-			if ( ! empty( $entry['avif_kb'] ) && self::variant_is_servable( 'avif', $format ) ) {
-				$total_kb += (int) $entry['avif_kb'];
-			} elseif ( ! empty( $entry['webp_kb'] ) && self::variant_is_servable( 'webp', $format ) ) {
-				$total_kb += (int) $entry['webp_kb'];
-			} else {
-				$total_kb += (int) ( $entry['optimized_kb'] ?? 0 );
+			$format    = self::per_size_format( $entry, $default_format );
+			$optimized = (int) ( $entry['optimized_kb'] ?? 0 );
+			$served    = array();
+			foreach ( array( 'avif', 'webp' ) as $variant ) {
+				$kb = (int) ( $entry[ $variant . '_kb' ] ?? 0 );
+				if ( $kb > 0 && self::variant_is_servable( $variant, $format ) ) {
+					$served[] = $kb;
+				}
 			}
+			// A 0 optimized figure means "not recorded", not "0 bytes", unless it is
+			// all there is.
+			if ( $optimized > 0 || empty( $served ) ) {
+				$served[] = $optimized;
+			}
+			$total_kb += min( $served );
 		}
 		return $total_kb * 1024;
 	}
