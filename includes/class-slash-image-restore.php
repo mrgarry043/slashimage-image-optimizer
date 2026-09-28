@@ -399,12 +399,7 @@ class Slash_Image_Restore {
 			);
 		}
 
-		// Preserve WordPress's unscaled-original reference. Regenerating from the
-		// already-(at-or-below-threshold) working full does not re-create it, so
-		// carry it over from the pre-restore metadata.
-		if ( ! isset( $new_meta['original_image'] ) && isset( $attachment_meta['original_image'] ) ) {
-			$new_meta['original_image'] = $attachment_meta['original_image'];
-		}
+		$new_meta = self::merge_regenerated_metadata( $new_meta, $attachment_meta );
 		wp_update_attachment_metadata( $attachment_id, $new_meta );
 
 		// 6. Success-only cleanup. (i) Remove orphaned old subsize image files (old
@@ -459,6 +454,31 @@ class Slash_Image_Restore {
 			'restored_sizes' => array( $full_key ),
 			'regenerated'    => array_keys( $new_sizes ),
 		);
+	}
+
+	/**
+	 * Pure: combine regenerated attachment metadata with the pre-restore snapshot.
+	 *
+	 * wp_create_image_subsizes() rebuilds only what it derives from the restored
+	 * full (file, width, height, filesize, sizes, image_meta, and original_image
+	 * when it re-scales). Every other key would be dropped by writing its result
+	 * as-is, including:
+	 *   - original_image: WordPress's unscaled original, which regenerating an
+	 *     at-or-below-threshold working full does not re-create;
+	 *   - source_image, animated_video, animated_video_poster: WordPress 7.1
+	 *     client-side companions (a HEIC kept beside its JPEG, a GIF's MP4/WebM and
+	 *     poster). Core deletes those files only through these keys, so losing a
+	 *     key orphans its file for good;
+	 *   - anything another plugin keeps in the attachment metadata.
+	 * Regenerated keys win; the snapshot fills in everything regeneration did not
+	 * produce.
+	 *
+	 * @param array $regenerated Metadata returned by the regeneration.
+	 * @param array $previous    Metadata as it stood before the restore.
+	 * @return array
+	 */
+	public static function merge_regenerated_metadata( array $regenerated, array $previous ) {
+		return $regenerated + $previous;
 	}
 
 	/**
