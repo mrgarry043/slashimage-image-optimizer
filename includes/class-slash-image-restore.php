@@ -737,6 +737,10 @@ class Slash_Image_Restore {
 	 * attachment leaves no stale backup behind to alias a later upload that reuses
 	 * its {month}/{filename}.
 	 *
+	 * It also removes the WebP/AVIF siblings the plugin wrote next to the live
+	 * files (see delete_variant_siblings()): WordPress deletes the attachment's
+	 * own files and sizes, but has no record of ours, so they would be orphaned.
+	 *
 	 * @param int $attachment_id Attachment being deleted.
 	 */
 	public static function on_delete_attachment( $attachment_id ) {
@@ -744,11 +748,72 @@ class Slash_Image_Restore {
 		if ( $attachment_id <= 0 ) {
 			return;
 		}
+		self::delete_variant_siblings( $attachment_id );
 		$meta = get_post_meta( $attachment_id, self::BACKUP_META_KEY, true );
 		if ( is_array( $meta ) && ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
 			self::delete_backup_files( $meta );
 		}
 		delete_post_meta( $attachment_id, self::BACKUP_META_KEY );
+	}
+
+	/**
+	 * Remove the WebP/AVIF siblings the plugin wrote for one attachment.
+	 *
+	 * Reads _slash_image_data (still present at delete_attachment) and deletes a
+	 * file only when ALL of these hold, per the CLAUDE.md deletion rule:
+	 *   - its path is recorded in per_size[*]['wrote'][webp|avif], so the plugin
+	 *     wrote this exact file;
+	 *   - it is a double-extension name ending in that variant (photo.jpg.webp),
+	 *     never another plugin's single-extension photo.webp / photo.avif;
+	 *   - it is not a symlink and resolves inside the uploads directory.
+	 *
+	 * A recorded path that no longer exists (already gone, or a site moved since
+	 * the record was written) is simply skipped.
+	 *
+	 * @param int $attachment_id Attachment being deleted.
+	 * @return int Number of files deleted.
+	 */
+	private static function delete_variant_siblings( $attachment_id ) {
+		$data = get_post_meta( (int) $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+		if ( ! is_array( $data ) || empty( $data['per_size'] ) || ! is_array( $data['per_size'] ) ) {
+			return 0;
+		}
+		$uploads = wp_get_upload_dir();
+		$base    = ( ! empty( $uploads['basedir'] ) ) ? realpath( $uploads['basedir'] ) : false;
+		if ( false === $base ) {
+			return 0;
+		}
+		$base = trailingslashit( wp_normalize_path( $base ) );
+
+		$deleted = 0;
+		foreach ( $data['per_size'] as $entry ) {
+			if ( ! is_array( $entry ) || empty( $entry['wrote'] ) || ! is_array( $entry['wrote'] ) ) {
+				continue;
+			}
+			foreach ( array( 'webp', 'avif' ) as $variant ) {
+				$path = ( isset( $entry['wrote'][ $variant ] ) && is_string( $entry['wrote'][ $variant ] ) ) ? $entry['wrote'][ $variant ] : '';
+				if ( '' === $path || ! preg_match( '/\.[a-z0-9]+\.' . $variant . '$/i', wp_basename( $path ) ) ) {
+					continue;
+				}
+				if ( is_link( $path ) ) {
+					continue;
+				}
+				$real = realpath( $path );
+				if ( false === $real ) {
+					continue;
+				}
+				$real = wp_normalize_path( $real );
+				if ( 0 !== strpos( $real, $base ) || wp_basename( $real ) !== wp_basename( $path ) ) {
+					continue;
+				}
+				wp_delete_file( $real );
+				clearstatcache( true, $real );
+				if ( ! file_exists( $real ) ) {
+					++$deleted;
+				}
+			}
+		}
+		return $deleted;
 	}
 
 	/**
