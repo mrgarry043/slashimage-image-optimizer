@@ -19,6 +19,7 @@ class Slash_Image_Media_Library {
 	const STATUS_NOT_OPTIMIZED   = 'not_optimized';
 	const STATUS_ERROR           = 'error';
 	const STATUS_NOT_PROCESSABLE = 'not_processable';
+	const STATUS_FAILED          = 'failed'; // Filter only: ERROR + NOT_PROCESSABLE, what the Bulk page counts.
 	const STATUS_QUEUED          = 'queued';
 	const STATUS_PROCESSING      = 'processing';
 	const STATUS_RESTORING       = 'restoring';
@@ -384,6 +385,7 @@ class Slash_Image_Media_Library {
 			self::STATUS_NOT_OPTIMIZED   => __( 'Not optimized', 'slashimage-image-optimizer' ),
 			self::STATUS_ERROR           => __( 'Optimization error', 'slashimage-image-optimizer' ),
 			self::STATUS_NOT_PROCESSABLE => __( 'Not processable', 'slashimage-image-optimizer' ),
+			self::STATUS_FAILED          => __( 'All failed', 'slashimage-image-optimizer' ),
 		);
 
 		echo '<label for="slash-image-mlfilter" class="screen-reader-text">' . esc_html__( 'Filter by SlashImage status', 'slashimage-image-optimizer' ) . '</label>';
@@ -444,6 +446,11 @@ class Slash_Image_Media_Library {
 
 			case self::STATUS_NOT_PROCESSABLE:
 				$ids = self::failed_attachment_ids( true );
+				$query->set( 'post__in', empty( $ids ) ? array( 0 ) : $ids );
+				break;
+
+			case self::STATUS_FAILED:
+				$ids = array_merge( self::failed_attachment_ids( false ), self::failed_attachment_ids( true ) );
 				$query->set( 'post__in', empty( $ids ) ? array( 0 ) : $ids );
 				break;
 
@@ -776,6 +783,23 @@ class Slash_Image_Media_Library {
 			$ids[] = $id;
 		}
 		return array_values( array_unique( $ids ) );
+	}
+
+	/**
+	 * Media Library URL filtered by SlashImage status, in list mode. Grid mode is
+	 * the default and loads its items over AJAX, ignoring this filter.
+	 *
+	 * @param string $status Filter value, e.g. 'error'.
+	 * @return string
+	 */
+	public static function filtered_list_url( $status ) {
+		return add_query_arg(
+			array(
+				'mode'          => 'list',
+				self::QUERY_VAR => (string) $status,
+			),
+			admin_url( 'upload.php' )
+		);
 	}
 
 	private static function is_not_processable_code( $code ) {

@@ -390,7 +390,13 @@ class Slash_Image_Tools_Page {
 		$dirs  = $patterns[ $slug ]['dirs'];
 		$files = $patterns[ $slug ]['files'];
 
-		foreach ( (array) get_option( 'active_plugins', array() ) as $plugin_file ) {
+		$active = (array) get_option( 'active_plugins', array() );
+		if ( is_multisite() ) {
+			// Network-activated plugins are listed here only, keyed by file.
+			$active = array_merge( $active, array_keys( (array) get_site_option( 'active_sitewide_plugins', array() ) ) );
+		}
+
+		foreach ( $active as $plugin_file ) {
 			$plugin_file = (string) $plugin_file;
 			$dir         = dirname( $plugin_file );
 			$file        = basename( $plugin_file );

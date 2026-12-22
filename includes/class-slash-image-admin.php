@@ -26,6 +26,7 @@ class Slash_Image_Admin {
 		add_action( 'wp_ajax_slash_image_delete_backups', array( $this, 'ajax_delete_backups' ) );
 		add_action( 'wp_ajax_slash_image_htaccess_apply', array( $this, 'ajax_htaccess_apply' ) );
 		add_action( 'wp_ajax_slash_image_htaccess_remove', array( $this, 'ajax_htaccess_remove' ) );
+		add_action( 'wp_ajax_slash_image_check_delivery', array( $this, 'ajax_check_delivery' ) );
 	}
 
 	public static function detect_cache_plugin() {
@@ -314,6 +315,8 @@ class Slash_Image_Admin {
 					'fe_apply_btn'                   => __( 'Apply rewrite rules to .htaccess', 'slashimage-image-optimizer' ),
 					'fe_remove_btn'                  => __( 'Remove rewrite rules', 'slashimage-image-optimizer' ),
 					'fe_active'                      => __( '✓ Rewrite rules active in .htaccess', 'slashimage-image-optimizer' ),
+					'fe_delivery_working'            => __( 'Server rewrite is working: a test image was delivered as WebP or AVIF.', 'slashimage-image-optimizer' ),
+					'fe_delivery_not_working'        => __( 'Server rewrite is not working on this site yet: a test image came back in its original format, so visitors would not get WebP or AVIF. Finish the server setup, or use Picture tag instead.', 'slashimage-image-optimizer' ),
 					'fe_apply_running'               => __( 'Applying rules…', 'slashimage-image-optimizer' ),
 					'fe_remove_running'              => __( 'Removing rules…', 'slashimage-image-optimizer' ),
 					'fe_apply_failed'                => __( 'Could not apply rules.', 'slashimage-image-optimizer' ),
@@ -544,6 +547,19 @@ class Slash_Image_Admin {
 				'message' => isset( $result['message'] ) ? $result['message'] : '',
 			)
 		);
+	}
+
+	/**
+	 * Report whether Server rewrite really delivers WebP/AVIF on this site.
+	 */
+	public function ajax_check_delivery() {
+		check_ajax_referer( 'slash_image_htaccess', 'nonce' );
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'code' => 'forbidden' ), 403 );
+		}
+
+		wp_send_json_success( array( 'delivery' => Slash_Image_Htaccess::check_delivery() ) );
 	}
 
 	public function ajax_htaccess_remove() {

@@ -2,9 +2,9 @@
 Contributors: slashimage
 Tags: image-optimization, compress-images, webp, avif, optimize-images
 Requires at least: 6.5
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.2
+Stable tag: 1.2.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -147,6 +147,16 @@ For general bugs, please open a thread on the plugin support forum. For security
 
 == Changelog ==
 
+= 1.2.3 =
+* Fix: Restoring or re-optimizing a photo larger than 2560 pixels no longer changes the file names of its thumbnails. With Smart backups, the default, the old thumbnail files were replaced by differently named ones, so posts that used them could show a broken image.
+* Fix: Restore only deletes WebP and AVIF files that SlashImage created. Files made by Imagify, which uses the same names, are left alone.
+* Fix: Full support for WordPress 7.2, which can create image sizes in the browser for Media Library uploads too. Restoring an animated GIF or WebP uploaded this way keeps its thumbnails animated.
+* New: When Server rewrite is selected, the settings page checks whether your server really delivers WebP and AVIF, and warns you if it does not.
+* Fix: Deleting an image now also deletes the WebP and AVIF files SlashImage created for it.
+* Fix: A damaged image is now reported as corrupted straight away, instead of being retried and shown as an unexpected error.
+* Fix: The link to failed images on the Bulk Optimize page now opens a list of exactly those images.
+* Fix: On multisite, the Tools tab now recognizes another optimizer that is activated for the whole network.
+
 = 1.2.2 =
 * Fix: Full support for WordPress 7.1. On HTTPS sites, WordPress 7.1 lets Chrome, Edge and other Chromium browsers create an image's sizes in the browser when you upload in the block editor. SlashImage 1.2.1 could start before WordPress had saved those sizes, so the image was only partly optimized: its thumbnails were skipped, and for photos larger than 2560 pixels the main image your pages show was skipped too, while the full-size original WordPress keeps was compressed instead. SlashImage now waits until WordPress has saved every size, then optimizes all of them.
 * Fix: Images already affected show as optimized in the Media Library but have no "+N thumbnails optimized" line. If "Keep backup of originals" was on when they were optimized, click "Re-optimize with SlashImage" on each one. SlashImage puts the original back and optimizes every size, which counts the main image and each thumbnail toward your monthly allowance again. Images without a backup still display normally but stay partly optimized for now; a repair for them is planned. If you keep backups, do not delete them until you have re-optimized the affected images.
@@ -182,6 +192,9 @@ For general bugs, please open a thread on the plugin support forum. For security
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.3 =
+Important if you use Restore or Re-optimize: thumbnails of photos larger than 2560 pixels keep their file names, so images in your posts no longer break. Also adds full support for WordPress 7.2.
 
 = 1.2.2 =
 Recommended for WordPress 7.1: block editor uploads in Chrome and Edge are now fully optimized, and images already affected can be fixed with Re-optimize if you keep backups. Also improves WebP and AVIF uploads and makes Restore safer.

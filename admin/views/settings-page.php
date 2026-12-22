@@ -309,6 +309,10 @@ $slash_image_group_head = static function ( $icon, $title, $desc = '', $danger =
 							</p>
 						</div>
 
+						<div class="slash-image-fe-delivery" data-show-when-mode="htaccess">
+							<div class="slash-image-alert slash-image-alert--inline" id="slash-image-fe-delivery" role="status" aria-live="polite" hidden></div>
+						</div>
+
 						<div class="slash-image-fe-actions" id="slash-image-fe-actions" data-show-when-mode="htaccess" data-server="<?php echo esc_attr( $slash_image_server_kind ); ?>" data-writable="<?php echo $slash_image_htaccess_writable ? '1' : '0'; ?>">
 							<?php if ( in_array( $slash_image_server_kind, array( 'apache', 'litespeed' ), true ) ) : ?>
 								<div class="slash-image-fe-apply" data-active="<?php echo $slash_image_htaccess_active ? '1' : '0'; ?>">

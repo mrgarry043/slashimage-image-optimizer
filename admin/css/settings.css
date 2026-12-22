@@ -658,7 +658,7 @@ p.slash-image-keyfield__deadkey { font-size: 12.5px; color: var(--si-muted); mar
 .slash-image-app--settings [data-show-when-mode] { display: none; }
 .slash-image-app--settings [data-show-when-mode][data-show-when-mode-active="1"] { display: block; }
 
-.slash-image-fe-actions, .slash-image-fe-cloudflare { margin-top: 12px; }
+.slash-image-fe-actions, .slash-image-fe-cloudflare, .slash-image-fe-delivery { margin-top: 12px; }
 .slash-image-fe-status { font-size: 12.5px; margin: 8px 0 0; }
 .slash-image-fe-status.is-success { color: var(--si-ok); }
 .slash-image-fe-status.is-error { color: var(--si-danger); }

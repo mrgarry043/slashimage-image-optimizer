@@ -100,7 +100,7 @@ class Slash_Image_Restore {
 		$is_full = ( Slash_Image_Media_Handler::FULL_SIZE_KEY === $size_key );
 		if ( $smart && ! $is_full ) {
 			$existing = get_post_meta( $attachment_id, self::BACKUP_META_KEY, true );
-			if ( is_array( $existing ) && ! empty( $existing['sizes'][ Slash_Image_Media_Handler::FULL_SIZE_KEY ]['rel'] ) ) {
+			if ( is_array( $existing ) && ! empty( $existing['sizes'][ Slash_Image_Media_Handler::FULL_SIZE_KEY ]['rel'] ) && ! self::is_animated_webp( $abs_path ) ) {
 				return;
 			}
 		}
@@ -138,7 +138,9 @@ class Slash_Image_Restore {
 		// kind: a record is 'main_only' only when Smart Backups is on AND this is
 		// the full (the gate above then skips this attachment's thumbnails).
 		// Backing up a thumbnail means we are keeping every size for it → 'full'.
-		$record_kind = ( $smart && $is_full ) ? self::BACKUP_KIND_MAIN_ONLY : self::BACKUP_KIND_FULL;
+		// So does an animated WebP: WordPress 7.2 keeps its thumbnails animated,
+		// and a server-side editor can only rebuild them as static images.
+		$record_kind = ( $smart && $is_full && ! self::is_animated_webp( $abs_path ) ) ? self::BACKUP_KIND_MAIN_ONLY : self::BACKUP_KIND_FULL;
 
 		$meta = get_post_meta( $attachment_id, self::BACKUP_META_KEY, true );
 		if ( ! is_array( $meta ) ) {
@@ -226,7 +228,7 @@ class Slash_Image_Restore {
 		$dir            = trailingslashit( dirname( $original_path ) );
 		$restored_sizes = array();
 		$failed_sizes   = array();
-		$variant_paths  = array();
+		$variant_bases  = array();
 
 		foreach ( $meta['sizes'] as $size_key => $entry ) {
 			// A3-01: re-validate the copy SOURCE at use-time. resolve_entry_path()
@@ -252,18 +254,11 @@ class Slash_Image_Restore {
 
 			clearstatcache( true, $target );
 
-			foreach ( array( 'webp', 'avif' ) as $variant ) {
-				$variant_paths[] = $target . '.' . $variant;
-			}
-
+			$variant_bases[]  = $target;
 			$restored_sizes[] = $size_key;
 		}
 
-		foreach ( array_unique( $variant_paths ) as $vpath ) {
-			if ( file_exists( $vpath ) ) {
-				wp_delete_file( $vpath );
-			}
-		}
+		self::delete_recorded_variants( $attachment_id, $variant_bases );
 
 		if ( ! empty( $restored_sizes ) ) {
 			$attachment_meta = self::refresh_filesizes( $original_path, $attachment_meta );
@@ -521,6 +516,21 @@ class Slash_Image_Restore {
 			$attachment_meta['height'] = $dims[1];
 		}
 
+		// If the optimize only rewrote the full (every GIF, or thumbnails turned
+		// off), the subsizes are still WordPress's own. Keep them: rebuilding would
+		// turn WordPress 7.2's animated GIF thumbnails into static ones.
+		if ( self::only_full_was_optimized( $attachment_id ) ) {
+			wp_update_attachment_metadata( $attachment_id, $attachment_meta );
+			self::delete_recorded_variants( $attachment_id, array( $working_full ) );
+			self::forget_optimization( $attachment_id, $meta );
+			return array(
+				'ok'             => true,
+				'code'           => 'restored',
+				'restored_sizes' => array( $full_key ),
+				'regenerated'    => array(),
+			);
+		}
+
 		// 5. Regenerate subsizes from the restored working full.
 		require_once ABSPATH . 'wp-admin/includes/image.php';
 		if ( function_exists( 'wp_create_image_subsizes' ) ) {
@@ -549,13 +559,15 @@ class Slash_Image_Restore {
 			);
 		}
 
-		$new_meta = self::merge_regenerated_metadata( $new_meta, $attachment_meta );
+		$new_sizes         = self::keep_subsize_names( $new_sizes, $old_sizes, $live_dir );
+		$new_meta['sizes'] = $new_sizes;
+		$new_meta          = self::merge_regenerated_metadata( $new_meta, $attachment_meta );
 		wp_update_attachment_metadata( $attachment_id, $new_meta );
 
 		// 6. Success-only cleanup. (i) Remove orphaned old subsize image files (old
 		// names absent from the regenerated set, never the working full); then
-		// (ii) sweep stale .webp/.avif siblings for the working full and every old
-		// AND new subsize name, so leftovers from removed sizes are cleaned too.
+		// (ii) remove the .webp/.avif siblings we wrote for the working full and
+		// every old AND new subsize name, so leftovers from removed sizes go too.
 		$working_bn    = wp_basename( $working_full );
 		$new_names     = array();
 		$variant_bases = array( $working_full );
@@ -582,21 +594,10 @@ class Slash_Image_Restore {
 				wp_delete_file( $orphan );
 			}
 		}
-		foreach ( array_unique( $variant_bases ) as $vb ) {
-			foreach ( array( 'webp', 'avif' ) as $variant ) {
-				$sibling = $vb . '.' . $variant;
-				if ( file_exists( $sibling ) ) {
-					wp_delete_file( $sibling );
-				}
-			}
-		}
+		self::delete_recorded_variants( $attachment_id, $variant_bases );
 
-		// 7. Tear down the backup now that the new state is committed: unlink every
-		// mirrored size and prune the emptied mirror dirs.
-		self::delete_backup_files( $meta );
-		delete_post_meta( $attachment_id, self::BACKUP_META_KEY );
-		delete_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY );
-		Slash_Image_Media_Handler::delete_flat_stats_fields( $attachment_id );
+		// 7. Tear down the backup now that the new state is committed.
+		self::forget_optimization( $attachment_id, $meta );
 
 		return array(
 			'ok'             => true,
@@ -604,6 +605,88 @@ class Slash_Image_Restore {
 			'restored_sizes' => array( $full_key ),
 			'regenerated'    => array_keys( $new_sizes ),
 		);
+	}
+
+	/**
+	 * Tear down a backup after a complete restore: unlink every mirrored size,
+	 * prune the emptied mirror dirs, and drop the backup and optimize records.
+	 *
+	 * @param int   $attachment_id Attachment ID.
+	 * @param array $meta          The _slash_image_backup record.
+	 * @return void
+	 */
+	private static function forget_optimization( $attachment_id, array $meta ) {
+		self::delete_backup_files( $meta );
+		delete_post_meta( $attachment_id, self::BACKUP_META_KEY );
+		delete_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY );
+		Slash_Image_Media_Handler::delete_flat_stats_fields( $attachment_id );
+	}
+
+	/**
+	 * Whether the optimize record says the full size is all the plugin touched.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool False when there is no usable record.
+	 */
+	private static function only_full_was_optimized( $attachment_id ) {
+		$data = get_post_meta( (int) $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+		return is_array( $data ) && ! empty( $data['per_size'] ) && is_array( $data['per_size'] )
+			&& array( Slash_Image_Media_Handler::FULL_SIZE_KEY ) === array_keys( $data['per_size'] );
+	}
+
+	/**
+	 * Give regenerated subsizes the file names the site already uses.
+	 *
+	 * WordPress names subsizes after the original upload (photo-1024x683.jpg), but
+	 * regenerating from the attached -scaled file names them after that
+	 * (photo-scaled-1024x683.jpg). Posts hold the old name in their HTML, so
+	 * replace the old file in place whenever the size itself has not changed. One
+	 * pixel of difference is rounding: the browser makes the subsizes on newer
+	 * WordPress versions, and can round the other way.
+	 *
+	 * @param array  $new_sizes Regenerated 'sizes' metadata.
+	 * @param array  $old_sizes 'sizes' metadata before the restore.
+	 * @param string $dir       Directory both sets live in, with a trailing slash.
+	 * @return array $new_sizes with 'file' updated for every file that was renamed.
+	 */
+	private static function keep_subsize_names( array $new_sizes, array $old_sizes, $dir ) {
+		$renamed = array(); // New name => old name; two sizes can share one file.
+		foreach ( $new_sizes as $key => $new ) {
+			$old = isset( $old_sizes[ $key ] ) ? $old_sizes[ $key ] : array();
+			if ( empty( $new['file'] ) || empty( $old['file'] ) || ! isset( $new['width'], $new['height'], $old['width'], $old['height'] ) ) {
+				continue;
+			}
+			$from = wp_basename( (string) $new['file'] );
+			$to   = wp_basename( (string) $old['file'] );
+			if ( $from === $to
+				|| abs( (int) $new['width'] - (int) $old['width'] ) > 1
+				|| abs( (int) $new['height'] - (int) $old['height'] ) > 1
+				|| strtolower( pathinfo( $from, PATHINFO_EXTENSION ) ) !== strtolower( pathinfo( $to, PATHINFO_EXTENSION ) ) ) {
+				continue;
+			}
+			if ( ! isset( $renamed[ $from ] ) ) {
+				if ( ! @rename( $dir . $from, $dir . $to ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.rename_rename -- Direct filesystem op on a wp-content/uploads path the plugin requires direct write access to; runs in background/cron where WP_Filesystem credential init is unreliable.
+					continue; // Keep the regenerated name; the image still works.
+				}
+				$renamed[ $from ] = $to;
+			}
+			$new_sizes[ $key ]['file'] = $renamed[ $from ];
+		}
+		return $new_sizes;
+	}
+
+	/**
+	 * Whether a file is an animated WebP: a VP8X header with the animation flag.
+	 *
+	 * @param string $path Absolute path.
+	 * @return bool
+	 */
+	private static function is_animated_webp( $path ) {
+		$head = @file_get_contents( $path, false, null, 0, 21 ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Reads 21 bytes of a local uploads file; an unreadable file is simply not animated.
+		return is_string( $head ) && 21 === strlen( $head )
+			&& 'RIFF' === substr( $head, 0, 4 )
+			&& 'WEBPVP8X' === substr( $head, 8, 8 )
+			&& 0 !== ( ord( $head[20] ) & 0x02 );
 	}
 
 	/**
@@ -754,6 +837,43 @@ class Slash_Image_Restore {
 			self::delete_backup_files( $meta );
 		}
 		delete_post_meta( $attachment_id, self::BACKUP_META_KEY );
+	}
+
+	/**
+	 * Remove the .webp/.avif siblings of the given files that the plugin recorded
+	 * writing. Imagify uses the same double-extension names, so a sibling with no
+	 * record is left alone.
+	 *
+	 * Records are matched by file name, not by the absolute path they hold: the
+	 * site may have moved since, and an unmatched variant would stay on disk and
+	 * keep being served over the restored original. $files are this attachment's
+	 * own files, so the name is enough.
+	 *
+	 * Must run before the optimize record is deleted.
+	 *
+	 * @param int      $attachment_id Attachment ID.
+	 * @param string[] $files         Absolute paths of the attachment's image files.
+	 * @return void
+	 */
+	private static function delete_recorded_variants( $attachment_id, array $files ) {
+		$data     = get_post_meta( (int) $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+		$per_size = ( is_array( $data ) && ! empty( $data['per_size'] ) && is_array( $data['per_size'] ) ) ? $data['per_size'] : array();
+		$ours     = array();
+		foreach ( $per_size as $entry ) {
+			foreach ( array( 'webp', 'avif' ) as $variant ) {
+				if ( isset( $entry['wrote'][ $variant ] ) && is_string( $entry['wrote'][ $variant ] ) ) {
+					$ours[ wp_basename( $entry['wrote'][ $variant ] ) ] = true;
+				}
+			}
+		}
+		foreach ( array_unique( $files ) as $file ) {
+			foreach ( array( 'webp', 'avif' ) as $variant ) {
+				$sibling = $file . '.' . $variant;
+				if ( isset( $ours[ wp_basename( $sibling ) ] ) && file_exists( $sibling ) ) {
+					wp_delete_file( $sibling );
+				}
+			}
+		}
 	}
 
 	/**

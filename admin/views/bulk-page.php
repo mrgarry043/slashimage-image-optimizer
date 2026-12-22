@@ -70,9 +70,6 @@ $slash_image_opt_h  = size_format( (int) $slash_image_size_totals['best_format_b
 $slash_image_orig_h = $slash_image_orig_h ? $slash_image_orig_h : '0 B';
 $slash_image_opt_h  = $slash_image_opt_h ? $slash_image_opt_h : '0 B';
 
-$slash_image_media_filter = function ( $value ) {
-	return admin_url( 'upload.php?slash_image_status=' . $value );
-};
 ?>
 
 <div class="slash-image-app slash-image-app--bulk" data-cron-status="<?php echo esc_attr( $slash_image_cron_status ); ?>">
@@ -343,7 +340,7 @@ $slash_image_media_filter = function ( $value ) {
 							printf(
 								/* translators: %s: link to filtered media library */
 								esc_html__( 'See details in %s.', 'slashimage-image-optimizer' ),
-								'<a href="' . esc_url( $slash_image_media_filter( 'error' ) ) . '">' . esc_html__( 'Media Library → filter "Optimization error"', 'slashimage-image-optimizer' ) . '</a>'
+								'<a href="' . esc_url( Slash_Image_Media_Library::filtered_list_url( Slash_Image_Media_Library::STATUS_FAILED ) ) . '">' . esc_html__( 'Media Library → filter "All failed"', 'slashimage-image-optimizer' ) . '</a>'
 							);
 							?>
 						</p>

@@ -277,6 +277,24 @@
 		qsa( '[data-show-when-mode]' ).forEach( function ( el ) {
 			el.dataset.showWhenModeActive = ( el.dataset.showWhenMode === mode ) ? '1' : '0';
 		} );
+		if ( 'htaccess' === mode ) { checkDelivery(); }
+	}
+
+	// Server rewrite turns the <picture> rewriter off, so say whether the server
+	// really delivers WebP/AVIF. Asked once per page view; no answer, no message.
+	var deliveryChecked = false;
+	function checkDelivery() {
+		if ( deliveryChecked ) { return; }
+		deliveryChecked = true;
+		postForm( {
+			action: 'slash_image_check_delivery',
+			nonce:  cfg.htaccess_nonce,
+		} ).then( function ( data ) {
+			var state = data && data.success && data.data ? data.data.delivery : '';
+			var box   = $( 'slash-image-fe-delivery' );
+			if ( 'working' === state )     { setAlert( box, 'success', i18n.fe_delivery_working ); }
+			if ( 'not_working' === state ) { setAlert( box, 'warning', i18n.fe_delivery_not_working ); }
+		} ).catch( function () {} );
 	}
 
 	function bindHtaccessActions() {

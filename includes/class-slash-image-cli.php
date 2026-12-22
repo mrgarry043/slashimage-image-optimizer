@@ -298,7 +298,7 @@ class Slash_Image_CLI {
 	 * : Optimize every eligible attachment in the library.
 	 *
 	 * [--force]
-	 * : Re-queue images that are already optimized (drops the skip-already-optimized filter). NOTE: the worker currently re-optimizes only images queued via retry, so already-optimized images are re-queued and then skipped, not re-optimized. To re-optimize a specific image, use the Media Library "Re-optimize" action, or restore it first with "wp slashimage restore" and then run optimize on that ID.
+	 * : Also re-optimize images that are already optimized. Each one is first restored from its backup, then optimized again with the current settings, which uses credits. Images without a backup are skipped.
 	 *
 	 * ## EXAMPLES
 	 *

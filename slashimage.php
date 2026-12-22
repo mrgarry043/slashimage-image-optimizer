@@ -2,9 +2,8 @@
 /**
  * Plugin Name:       SlashImage - Image Optimizer
  * Description:       Compress images and serve modern formats (WebP, AVIF) automatically.
- * Version:           1.2.2
+ * Version:           1.2.3
  * Requires at least: 6.5
- * Tested up to:      7.1
  * Requires PHP:      7.4
  * Author:            SlashImage
  * Author URI:        https://slashimage.com
@@ -20,7 +19,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'SLASH_IMAGE_VERSION', '1.2.2' );
+define( 'SLASH_IMAGE_VERSION', '1.2.3' );
 define( 'SLASH_IMAGE_FILE', __FILE__ );
 define( 'SLASH_IMAGE_PATH', plugin_dir_path( __FILE__ ) );
 define( 'SLASH_IMAGE_URL', plugin_dir_url( __FILE__ ) );

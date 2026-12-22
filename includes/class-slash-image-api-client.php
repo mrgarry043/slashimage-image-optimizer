@@ -787,6 +787,8 @@ class Slash_Image_Api_Client {
 				return 'not_processable_format';
 			case 'gif_too_large':
 				return 'gif_too_large';
+			case 'corrupted_image':
+				return 'file_corrupt';
 			case 'no_image':
 			case 'invalid_params':
 			case 'server_error':

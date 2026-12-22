@@ -144,7 +144,7 @@ class Slash_Image_Migrate_Shortpixel implements Slash_Image_Migrate_Adapter {
 		$table = self::table();
 		// No placeholder remains, so prepare() is not used: calling it without
 		// one raises a WP notice. $table is prefix-derived, never user input.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix plus a literal.
 		return (int) $wpdb->get_var( "SELECT COUNT(DISTINCT attach_id) FROM {$table}" );
 	}
 
@@ -165,7 +165,7 @@ class Slash_Image_Migrate_Shortpixel implements Slash_Image_Migrate_Adapter {
 		// in migrate_one() is the only producer of skipped_status and
 		// skipped_restored, so a reverted image would stop being reported and
 		// simply vanish from the report instead.
-		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- $table is $wpdb->prefix plus a literal.
 		$ids = $wpdb->get_col(
 			$wpdb->prepare(
 				"SELECT DISTINCT attach_id FROM {$table} WHERE attach_id > %d ORDER BY attach_id ASC LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefix-derived literal.
@@ -244,7 +244,7 @@ class Slash_Image_Migrate_Shortpixel implements Slash_Image_Migrate_Adapter {
 		$table        = self::table();
 		$placeholders = implode( ',', array_fill( 0, count( $ids ), '%d' ) );
 
-		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		// phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter
 		// $table is prefix-derived and $placeholders is built from %d tokens only;
 		// the merged args line up with the tokens.
 		$rows = $wpdb->get_results( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
@@ -257,7 +257,7 @@ class Slash_Image_Migrate_Shortpixel implements Slash_Image_Migrate_Adapter {
 				$ids
 			)
 		);
-		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
+		// phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, PluginCheck.Security.DirectDB.UnescapedDBParameter
 
 		$grouped = array();
 		foreach ( (array) $rows as $row ) {

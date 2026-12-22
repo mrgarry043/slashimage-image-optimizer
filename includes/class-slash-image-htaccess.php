@@ -122,6 +122,83 @@ class Slash_Image_Htaccess {
 		return array( 'ok' => true );
 	}
 
+	/**
+	 * Does the server actually hand out WebP/AVIF for an original image URL?
+	 *
+	 * In Server rewrite mode the <picture> rewriter is off, so when the rules are
+	 * missing or never reached (nginx without the manual config, nginx serving
+	 * static files in front of Apache) visitors get only the original format.
+	 * SERVER_SOFTWARE can't tell, so request one of our own optimized images with
+	 * a browser's Accept header and look at what comes back.
+	 *
+	 * @return string 'working' | 'not_working' | 'unknown' (nothing to test with,
+	 *                or no clear answer).
+	 */
+	public static function check_delivery() {
+		$url = self::sample_image_url();
+		if ( '' === $url ) {
+			return 'unknown';
+		}
+
+		$response = wp_remote_head(
+			$url,
+			array(
+				'timeout'     => 10,
+				'sslverify'   => false,
+				'redirection' => 2,
+				'headers'     => array( 'Accept' => 'image/avif,image/webp,*/*' ),
+			)
+		);
+		if ( is_wp_error( $response ) || 200 !== (int) wp_remote_retrieve_response_code( $response ) ) {
+			return 'unknown';
+		}
+
+		$type = strtolower( trim( strtok( (string) wp_remote_retrieve_header( $response, 'content-type' ), ';' ) ) );
+		if ( in_array( $type, array( 'image/avif', 'image/webp' ), true ) ) {
+			return 'working';
+		}
+		return 0 === strpos( $type, 'image/' ) ? 'not_working' : 'unknown';
+	}
+
+	/**
+	 * URL of a recently optimized JPEG or PNG that has a WebP or AVIF sibling we
+	 * wrote, or '' when there is none. Not GIF: the documented nginx rules leave it
+	 * out, so it would look broken on a working site.
+	 *
+	 * @return string
+	 */
+	private static function sample_image_url() {
+		$ids = get_posts(
+			array(
+				'post_type'      => 'attachment',
+				'post_status'    => 'inherit',
+				'posts_per_page' => 10,
+				'orderby'        => 'ID',
+				'order'          => 'DESC',
+				'fields'         => 'ids',
+				'no_found_rows'  => true,
+				'meta_key'       => Slash_Image_Media_Handler::META_SAVED_BYTES_KEY, // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_meta_key -- Indexed key, 10 rows, settings screen only.
+			)
+		);
+
+		$uploads = wp_get_upload_dir();
+		$base    = trailingslashit( wp_normalize_path( $uploads['basedir'] ) );
+		foreach ( $ids as $id ) {
+			$file = wp_normalize_path( (string) get_attached_file( $id ) );
+			$data = get_post_meta( $id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+			if ( 0 !== strpos( $file, $base ) || ! preg_match( '/\.(jpe?g|png)$/i', $file ) ) {
+				continue;
+			}
+			foreach ( array( 'avif', 'webp' ) as $variant ) {
+				if ( ! empty( $data['per_size'][ Slash_Image_Media_Handler::FULL_SIZE_KEY ]['wrote'][ $variant ] ) && file_exists( $file . '.' . $variant ) ) {
+					$rel = implode( '/', array_map( 'rawurlencode', explode( '/', substr( $file, strlen( $base ) ) ) ) );
+					return trailingslashit( $uploads['baseurl'] ) . $rel;
+				}
+			}
+		}
+		return '';
+	}
+
 	private static function write_backup( $path ) {
 		if ( ! file_exists( $path ) ) {
 			return '';
