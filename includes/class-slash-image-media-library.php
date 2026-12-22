@@ -69,6 +69,7 @@ class Slash_Image_Media_Library {
 			add_filter( 'manage_media_columns', array( $this, 'add_column' ) );
 			add_action( 'manage_media_custom_column', array( $this, 'render_column' ), 10, 2 );
 			add_filter( 'the_posts', array( $this, 'prime_status_caches_for_list' ), 10, 2 );
+			add_filter( 'attachment_fields_to_edit', array( $this, 'add_details_field' ), 10, 2 );
 		}
 
 		add_action( 'restrict_manage_posts', array( $this, 'render_filter' ) );
@@ -746,12 +747,16 @@ class Slash_Image_Media_Library {
 		if ( ! is_admin() || ! is_array( $posts ) || empty( $posts ) ) {
 			return $posts;
 		}
-		if ( ! ( $query instanceof WP_Query ) || ! $query->is_main_query() ) {
-			return $posts;
-		}
-		$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
-		if ( ! $screen || 'upload' !== $screen->id ) {
-			return $posts;
+		// The grid and the media modal load their items through this AJAX action,
+		// which reads the same status for every item (add_details_field()).
+		if ( ! doing_action( 'wp_ajax_query-attachments' ) ) {
+			if ( ! ( $query instanceof WP_Query ) || ! $query->is_main_query() ) {
+				return $posts;
+			}
+			$screen = function_exists( 'get_current_screen' ) ? get_current_screen() : null;
+			if ( ! $screen || 'upload' !== $screen->id ) {
+				return $posts;
+			}
 		}
 
 		$ids = array();
@@ -764,6 +769,28 @@ class Slash_Image_Media_Library {
 			self::prime_status_records( $ids );
 		}
 		return $posts;
+	}
+
+	/**
+	 * Show the SlashImage status in the attachment details of the Media Library
+	 * grid and the media modal. The edit screen has the meta box instead.
+	 *
+	 * @param array   $fields Attachment fields.
+	 * @param WP_Post $post   The attachment.
+	 * @return array
+	 */
+	public function add_details_field( $fields, $post ) {
+		if ( ! is_array( $fields ) || 0 !== strpos( (string) get_post_mime_type( $post ), 'image/' ) ) {
+			return $fields;
+		}
+		$fields['slash_image'] = array(
+			'label'         => __( 'SlashImage', 'slashimage-image-optimizer' ),
+			'input'         => 'html',
+			'html'          => '<span class="slash-image-details-status">' . esc_html( Slash_Image_Column::status_text( $post->ID ) ) . '</span>',
+			'show_in_edit'  => false,
+			'show_in_modal' => true,
+		);
+		return $fields;
 	}
 
 	private static function failed_attachment_ids( $not_processable_only ) {

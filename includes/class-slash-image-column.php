@@ -170,6 +170,43 @@ class Slash_Image_Column {
 
 	/* ── State renderers ────────────────────────────────────────── */
 
+	/**
+	 * One plain-text line with an attachment's status, for the attachment details.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return string
+	 */
+	public static function status_text( $attachment_id ) {
+		$state = Slash_Image_Media_Library::status_for_attachment( (int) $attachment_id );
+		switch ( $state['kind'] ) {
+			case Slash_Image_Media_Library::STATUS_OPTIMIZED:
+				$saved  = self::headline_saved_percent( $state['data'], Slash_Image_Media_Handler::format_of_mime( get_post_mime_type( $attachment_id ) ) );
+				$thumbs = self::thumbnails_processed( $state['data'] );
+				$text   = $saved < 0.01
+					? __( 'Already optimal', 'slashimage-image-optimizer' )
+					/* translators: %s: best full-size saving percent (AVIF, WebP, or original format) */
+					: sprintf( __( 'Reduced by %s', 'slashimage-image-optimizer' ), self::format_percent( $saved ) );
+				if ( $thumbs > 0 ) {
+					/* translators: %d: thumbnail count */
+					$text .= ' · ' . sprintf( _n( '+%d thumbnail optimized', '+%d thumbnails optimized', $thumbs, 'slashimage-image-optimizer' ), $thumbs );
+				}
+				return $text;
+			case Slash_Image_Media_Library::STATUS_QUEUED:
+			case Slash_Image_Media_Library::STATUS_PROCESSING:
+				return __( 'Optimizing…', 'slashimage-image-optimizer' );
+			case Slash_Image_Media_Library::STATUS_RESTORING:
+				return __( 'Restoring…', 'slashimage-image-optimizer' );
+			case Slash_Image_Media_Library::STATUS_EXCLUDED:
+				return __( 'Excluded', 'slashimage-image-optimizer' );
+			case Slash_Image_Media_Library::STATUS_ERROR:
+			case Slash_Image_Media_Library::STATUS_NOT_PROCESSABLE:
+				if ( '' !== (string) ( $state['message'] ?? '' ) ) {
+					return (string) $state['message'];
+				}
+		}
+		return __( 'Not optimized', 'slashimage-image-optimizer' );
+	}
+
 	private static function render_optimized( $attachment_id, $data = null ) {
 		// $data is threaded from status_for_attachment() to avoid a duplicate
 		// postmeta read; fall back to a direct read for any other caller. (A6-01)

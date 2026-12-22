@@ -911,7 +911,8 @@ class Slash_Image_Bulk_Processor {
 		if ( ! isset( $schedules['slash_image_one_minute'] ) ) {
 			$schedules['slash_image_one_minute'] = array(
 				'interval' => MINUTE_IN_SECONDS,
-				'display'  => __( 'Every minute (SlashImage worker)', 'slashimage-image-optimizer' ),
+				// Events are scheduled before 'init', too early to load translations.
+				'display'  => did_action( 'init' ) ? __( 'Every minute (SlashImage worker)', 'slashimage-image-optimizer' ) : 'Every minute (SlashImage worker)',
 			);
 		}
 		return $schedules;

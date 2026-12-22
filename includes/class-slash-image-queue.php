@@ -33,6 +33,7 @@ class Slash_Image_Queue {
 	const SOURCE_BULK   = 'bulk';
 	const SOURCE_MANUAL = 'manual';
 	const SOURCE_RETRY  = 'retry';
+	const SOURCE_REPAIR = 'repair';
 
 	// Job type — WHAT work a row represents (the worker dispatches on this).
 	// Distinct from `source` (WHO enqueued it). Schema v3. Existing/in-flight
@@ -72,6 +73,7 @@ class Slash_Image_Queue {
 	 */
 	public static function register_cron() {
 		add_action( self::PURGE_CRON_HOOK, array( __CLASS__, 'purge_old' ) );
+		add_action( 'delete_attachment', array( __CLASS__, 'delete_for_attachment' ) );
 	}
 
 	/**
@@ -910,6 +912,27 @@ class Slash_Image_Queue {
 	}
 
 	/**
+	 * Drop a deleted attachment's failed and waiting rows, which would otherwise
+	 * keep counting as failures or work to do. Done rows stay because a running
+	 * bulk counts them, and a claimed row belongs to its worker.
+	 *
+	 * @param int $attachment_id Attachment being deleted.
+	 * @return void
+	 */
+	public static function delete_for_attachment( $attachment_id ) {
+		global $wpdb;
+		$wpdb->query( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching
+			$wpdb->prepare(
+				"DELETE FROM {$wpdb->prefix}slash_image_queue
+				  WHERE attachment_id = %d AND status IN ( %s, %s )",
+				(int) $attachment_id,
+				self::STATUS_FAILED,
+				self::STATUS_WAITING
+			)
+		);
+	}
+
+	/**
 	 * Hard-delete all rows in the failed status. Used by the "Clear failed
 	 * list" admin action.
 	 */
@@ -1006,7 +1029,7 @@ class Slash_Image_Queue {
 
 	private static function sanitize_source( $source ) {
 		$source = (string) $source;
-		$valid  = array( self::SOURCE_UPLOAD, self::SOURCE_BULK, self::SOURCE_MANUAL, self::SOURCE_RETRY );
+		$valid  = array( self::SOURCE_UPLOAD, self::SOURCE_BULK, self::SOURCE_MANUAL, self::SOURCE_RETRY, self::SOURCE_REPAIR );
 		return in_array( $source, $valid, true ) ? $source : self::SOURCE_BULK;
 	}
 

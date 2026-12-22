@@ -804,7 +804,39 @@ class Slash_Image_Media_Handler {
 		}
 	}
 
-	private static function run( $attachment_id, array $metadata, $force ) {
+	/**
+	 * Optimize only the sub-sizes an optimized image is missing, and merge them
+	 * into its record. The main image is not sent again. When nothing succeeds
+	 * the record is left as it was.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return array Same shape as reprocess_attachment().
+	 */
+	public static function complete_missing_sizes( $attachment_id ) {
+		$metadata = wp_get_attachment_metadata( (int) $attachment_id );
+		$result   = self::run( $attachment_id, is_array( $metadata ) ? $metadata : array(), false, true );
+		if ( ! empty( $result['ok'] ) && 'optimized' === ( $result['code'] ?? '' ) ) {
+			self::commit_filesizes( $attachment_id );
+		}
+		return $result;
+	}
+
+	/**
+	 * The files an optimize run would send for an attachment, by size key.
+	 *
+	 * @param int $attachment_id Attachment post ID.
+	 * @return array<string,string>
+	 */
+	public static function targets_for( $attachment_id ) {
+		$path     = get_attached_file( (int) $attachment_id );
+		$metadata = wp_get_attachment_metadata( (int) $attachment_id );
+		if ( ! is_string( $path ) || ! is_readable( $path ) ) {
+			return array();
+		}
+		return ( new self() )->build_targets( $path, is_array( $metadata ) ? $metadata : array(), get_post_mime_type( (int) $attachment_id ) );
+	}
+
+	private static function run( $attachment_id, array $metadata, $force, $only_missing = false ) {
 		$attachment_id = (int) $attachment_id;
 		if ( $attachment_id <= 0 ) {
 			return array(
@@ -821,7 +853,8 @@ class Slash_Image_Media_Handler {
 		}
 
 		$existing = get_post_meta( $attachment_id, self::META_DATA_KEY, true );
-		if ( ! $force && is_array( $existing ) && ! empty( $existing['optimized'] ) ) {
+		$only_missing = $only_missing && is_array( $existing ) && ! empty( $existing['per_size'][ self::FULL_SIZE_KEY ] );
+		if ( ! $force && ! $only_missing && is_array( $existing ) && ! empty( $existing['optimized'] ) ) {
 			return array(
 				'ok'   => true,
 				'code' => 'already_optimized',
@@ -873,6 +906,10 @@ class Slash_Image_Media_Handler {
 
 		$instance = new self();
 		$targets  = $instance->build_targets( $original_path, $metadata, $mime );
+		if ( $only_missing ) {
+			$targets = array_diff_key( $targets, $existing['per_size'] );
+			unset( $targets[ self::FULL_SIZE_KEY ] );
+		}
 
 		// WP-side resize: downscale the full-size in place (back up the true
 		// original first, update dimensions) before any API call. No-op when
@@ -892,6 +929,15 @@ class Slash_Image_Media_Handler {
 			'avif_kb'      => 0,
 			'saved_kb'     => 0,
 		);
+		if ( $only_missing ) {
+			// Start from the stored sizes, so the totals below cover all of them.
+			$per_size = $existing['per_size'];
+			foreach ( $per_size as $entry ) {
+				foreach ( $totals as $field => $sum ) {
+					$totals[ $field ] = $sum + (int) ( $entry[ $field ] ?? 0 );
+				}
+			}
+		}
 		$any_success            = false;
 		$first_fail_code        = '';
 		$first_fail_message     = '';
@@ -905,7 +951,10 @@ class Slash_Image_Media_Handler {
 		// One-shot per-image compression-mode override (meta-box "Re-optimize as …").
 		// Applied to every size this run; recorded in the blob; cleared on the
 		// terminal outcome below.
-		$mode_override    = self::read_mode_override( $attachment_id );
+		$mode_override = self::read_mode_override( $attachment_id );
+		if ( $only_missing && null === $mode_override && ! empty( $existing['compression_mode'] ) ) {
+			$mode_override = (string) $existing['compression_mode']; // Match the sizes already done.
+		}
 		$optimize_options = ( null !== $mode_override )
 			? array( 'compression_mode' => $mode_override )
 			: array();
@@ -946,6 +995,10 @@ class Slash_Image_Media_Handler {
 					$first_fail_api_code    = $api_code;
 				}
 				if ( in_array( $code, self::FATAL_ATTACHMENT_CODES, true ) ) {
+					if ( $only_missing ) {
+						// Record the sizes never tried, so Slash_Image_Repair finds them.
+						$failed_sizes += array_fill_keys( array_keys( array_diff_key( $targets, $per_size ) ), $failed_sizes[ $size_key ] );
+					}
 					break;
 				}
 				continue;

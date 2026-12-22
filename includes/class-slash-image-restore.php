@@ -63,6 +63,12 @@ class Slash_Image_Restore {
 	 */
 	const BACKUP_KIND_MAIN_ONLY = 'main_only';
 
+	/** File names Slash_Image_Repair::repair_names() created, deleted with the attachment. */
+	const REPAIRED_NAMES_META_KEY = '_slash_image_repaired_names';
+
+	/** @var array<int,bool> Attachments whose full was replaced in this request without a backup. */
+	private $full_not_backed_up = array();
+
 	public function __construct() {
 		add_action( 'slash_image_pre_replace_original', array( $this, 'on_pre_replace' ), 10, 3 );
 		add_action( self::CLEANUP_HOOK, array( __CLASS__, 'run_cleanup' ) );
@@ -86,6 +92,17 @@ class Slash_Image_Restore {
 			return;
 		}
 
+		// Set until the full is recorded below. A backup of thumbnails alone would
+		// make Restore report success with the main image still compressed.
+		if ( Slash_Image_Media_Handler::FULL_SIZE_KEY === $size_key ) {
+			$record = get_post_meta( $attachment_id, self::BACKUP_META_KEY, true );
+			if ( empty( $record['sizes'][ $size_key ] ) ) {
+				$this->full_not_backed_up[ $attachment_id ] = true;
+			}
+		} elseif ( isset( $this->full_not_backed_up[ $attachment_id ] ) ) {
+			return;
+		}
+
 		if ( ! is_readable( $abs_path ) ) {
 			return;
 		}
@@ -103,6 +120,12 @@ class Slash_Image_Restore {
 			if ( is_array( $existing ) && ! empty( $existing['sizes'][ Slash_Image_Media_Handler::FULL_SIZE_KEY ]['rel'] ) && ! self::is_animated_webp( $abs_path ) ) {
 				return;
 			}
+		}
+
+		// Same rule when only the missing sizes are being completed and the full,
+		// optimized earlier, has no backup.
+		if ( ! $is_full && self::is_optimized_without_full_backup( $attachment_id ) ) {
+			return;
 		}
 
 		$backup_path = self::backup_path_for( $attachment_id, $size_key, $abs_path );
@@ -171,6 +194,33 @@ class Slash_Image_Restore {
 		);
 
 		update_post_meta( $attachment_id, self::BACKUP_META_KEY, $meta );
+		if ( $is_full ) {
+			unset( $this->full_not_backed_up[ $attachment_id ] );
+		}
+	}
+
+	/**
+	 * @param int $attachment_id Attachment ID.
+	 * @return bool
+	 */
+	private static function is_optimized_without_full_backup( $attachment_id ) {
+		$full_key = Slash_Image_Media_Handler::FULL_SIZE_KEY;
+		$data     = get_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY, true );
+		$backup   = get_post_meta( $attachment_id, self::BACKUP_META_KEY, true );
+		return is_array( $data ) && ! empty( $data['per_size'][ $full_key ] ) && empty( $backup['sizes'][ $full_key ] );
+	}
+
+	/**
+	 * Drop an optimize record that has no backup to restore, with the WebP and
+	 * AVIF files it lists. The images themselves are not changed.
+	 *
+	 * @param int $attachment_id Attachment ID.
+	 * @return void
+	 */
+	public static function discard_optimization( $attachment_id ) {
+		self::delete_variant_siblings( $attachment_id );
+		delete_post_meta( $attachment_id, Slash_Image_Media_Handler::META_DATA_KEY );
+		Slash_Image_Media_Handler::delete_flat_stats_fields( $attachment_id );
 	}
 
 	public static function restore_attachment( $attachment_id ) {
@@ -832,11 +882,33 @@ class Slash_Image_Restore {
 			return;
 		}
 		self::delete_variant_siblings( $attachment_id );
+		self::delete_repaired_names( $attachment_id );
 		$meta = get_post_meta( $attachment_id, self::BACKUP_META_KEY, true );
 		if ( is_array( $meta ) && ! empty( $meta['sizes'] ) && is_array( $meta['sizes'] ) ) {
 			self::delete_backup_files( $meta );
 		}
 		delete_post_meta( $attachment_id, self::BACKUP_META_KEY );
+	}
+
+	/**
+	 * Delete the thumbnail copies Slash_Image_Repair made. WordPress does not know
+	 * about them, because they are not in the attachment metadata.
+	 *
+	 * @param int $attachment_id Attachment being deleted.
+	 * @return void
+	 */
+	private static function delete_repaired_names( $attachment_id ) {
+		$names    = get_post_meta( $attachment_id, self::REPAIRED_NAMES_META_KEY, true );
+		$attached = get_attached_file( $attachment_id );
+		if ( ! is_array( $names ) || ! is_string( $attached ) || '' === $attached ) {
+			return;
+		}
+		foreach ( $names as $name ) {
+			$path = trailingslashit( dirname( $attached ) ) . wp_basename( (string) $name );
+			if ( preg_match( '/-\d+x\d+\.[a-z0-9]+$/i', $path ) && is_file( $path ) && ! is_link( $path ) ) {
+				wp_delete_file( $path );
+			}
+		}
 	}
 
 	/**

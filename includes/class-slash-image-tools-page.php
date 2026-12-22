@@ -36,6 +36,38 @@ class Slash_Image_Tools_Page {
 		add_action( 'wp_ajax_slash_image_migrate_scan', array( $this, 'ajax_scan' ) );
 		add_action( 'wp_ajax_slash_image_migrate_run', array( $this, 'ajax_run' ) );
 		add_action( 'wp_ajax_slash_image_migrate_deactivate', array( $this, 'ajax_deactivate' ) );
+		add_action( 'wp_ajax_slash_image_repair', array( $this, 'ajax_repair' ) );
+	}
+
+	/**
+	 * One batch of the image check ('scan') or of a repair ('names', 'partial').
+	 */
+	public function ajax_repair() {
+		$this->verify_request();
+		// phpcs:disable WordPress.Security.NonceVerification.Missing -- verify_request() ran first.
+		$step   = isset( $_POST['step'] ) ? sanitize_key( wp_unslash( $_POST['step'] ) ) : '';
+		$cursor = isset( $_POST['cursor'] ) ? absint( wp_unslash( $_POST['cursor'] ) ) : 0;
+		// phpcs:enable WordPress.Security.NonceVerification.Missing
+
+		if ( ! in_array( $step, array( 'scan', 'names', 'partial' ), true ) ) {
+			wp_send_json_error( array( 'code' => 'invalid_step' ), 400 );
+		}
+		if ( 'partial' === $step && ( ! Slash_Image_Connection::has_api_key() || 'invalid' === Slash_Image_Connection::current_status() ) ) {
+			wp_send_json_error(
+				array(
+					'code'    => 'no_key',
+					'message' => __( 'This needs a working API key. Connect one on the Overview tab, then try again.', 'slashimage-image-optimizer' ),
+				),
+				409
+			);
+		}
+
+		$result = Slash_Image_Repair::run_batch( $cursor, $step );
+		if ( 'partial' === $step && $result['partial'] > 0 ) {
+			Slash_Image_Worker::schedule_cron();
+			Slash_Image_Loopback::maybe_start_chain();
+		}
+		wp_send_json_success( $result );
 	}
 
 	/**

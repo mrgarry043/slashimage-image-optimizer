@@ -350,12 +350,38 @@ class Slash_Image_Admin {
 			Slash_Image::asset_version( 'admin/js/tools.js' ),
 			true
 		);
+		wp_enqueue_script(
+			'slash-image-repair',
+			SLASH_IMAGE_URL . 'admin/js/repair.js',
+			array( 'slash-image-tools' ),
+			Slash_Image::asset_version( 'admin/js/repair.js' ),
+			true
+		);
 		wp_localize_script(
 			'slash-image-tools',
 			'SlashImageTools',
 			array(
 				'ajax_url' => admin_url( 'admin-ajax.php' ),
 				'nonce'    => wp_create_nonce( Slash_Image_Tools_Page::NONCE_ACTION ),
+				'repair'   => array(
+					'checking'        => __( 'Checking your images…', 'slashimage-image-optimizer' ),
+					'working'         => __( 'Working…', 'slashimage-image-optimizer' ),
+					'none'            => __( 'No images need repair.', 'slashimage-image-optimizer' ),
+					/* translators: %1$d: number of images. */
+					'found_names'     => __( 'Images with renamed thumbnails: %1$d. Putting the old names back is free.', 'slashimage-image-optimizer' ),
+					/* translators: %1$d: number of images. %2$d: number of images counted toward the monthly allowance. */
+					'found_partial'   => __( 'Partly optimized images: %1$d. Completing them counts about %2$d images toward your monthly allowance.', 'slashimage-image-optimizer' ),
+					/* translators: %1$d: number of images. %2$d: number of images counted toward the monthly allowance. */
+					'confirm_partial' => __( 'Complete %1$d images now? This counts about %2$d images toward your monthly allowance.', 'slashimage-image-optimizer' ),
+					'btn_names'       => __( 'Put thumbnail names back', 'slashimage-image-optimizer' ),
+					'btn_partial'     => __( 'Complete these images', 'slashimage-image-optimizer' ),
+					'btn_again'       => __( 'Check again', 'slashimage-image-optimizer' ),
+					/* translators: %1$d: number of images. */
+					'done_names'      => __( 'Done. Images repaired: %1$d. If a page still shows a broken image, clear your cache.', 'slashimage-image-optimizer' ),
+					/* translators: %1$d: number of images. */
+					'done_partial'    => __( 'Images queued: %1$d. They are completed in the background, and you can follow them in the Media Library.', 'slashimage-image-optimizer' ),
+					'failed'          => __( 'That did not work. Please reload and try again.', 'slashimage-image-optimizer' ),
+				),
 				'i18n'     => array(
 					'badge_detected'            => __( 'Detected', 'slashimage-image-optimizer' ),
 					'badge_migrated'            => __( 'Migrated', 'slashimage-image-optimizer' ),

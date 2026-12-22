@@ -4,7 +4,7 @@ Tags: image-optimization, compress-images, webp, avif, optimize-images
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.2.3
+Stable tag: 1.2.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -147,6 +147,16 @@ For general bugs, please open a thread on the plugin support forum. For security
 
 == Changelog ==
 
+= 1.2.4 =
+* New: Repair images, in the Tools tab. It finds images that SlashImage 1.2.1 left partly optimized on WordPress 7.1 and completes them, with or without a backup. You see how many images it counts toward your monthly allowance before anything starts.
+* New: Repair images also puts back thumbnail names that a restore before 1.2.3 changed, so posts that show a broken image work again. This does not use your allowance.
+* New: `wp slashimage repair [--dry-run] [--yes]` does the same from the command line.
+* New: The image details in the Media Library grid and the media window show the SlashImage status.
+* Fix: Deleting an image whose optimization failed no longer leaves it in the failed count on the Bulk Optimize page.
+* Fix: If the main image cannot be backed up, Restore no longer reports success after putting back only the thumbnails.
+* Fix: With WP_DEBUG on, SlashImage no longer logs a notice about loading translations too early.
+* Improvement: The migration report in WP-CLI shows how many images were examined.
+
 = 1.2.3 =
 * Fix: Restoring or re-optimizing a photo larger than 2560 pixels no longer changes the file names of its thumbnails. With Smart backups, the default, the old thumbnail files were replaced by differently named ones, so posts that used them could show a broken image.
 * Fix: Restore only deletes WebP and AVIF files that SlashImage created. Files made by Imagify, which uses the same names, are left alone.
@@ -192,6 +202,9 @@ For general bugs, please open a thread on the plugin support forum. For security
 * Initial release.
 
 == Upgrade Notice ==
+
+= 1.2.4 =
+Adds Repair images to the Tools tab: completes images left partly optimized by 1.2.1 on WordPress 7.1, and fixes posts whose thumbnails were renamed by an older restore.
 
 = 1.2.3 =
 Important if you use Restore or Re-optimize: thumbnails of photos larger than 2560 pixels keep their file names, so images in your posts no longer break. Also adds full support for WordPress 7.2.

@@ -582,6 +582,96 @@ class Slash_Image_CLI {
 	}
 
 	/**
+	 * Repair images that earlier versions left in a bad state.
+	 *
+	 * Finds two problems. Partly optimized images, uploaded in the block editor on
+	 * WordPress 7.1 with SlashImage 1.2.1: the missing sizes are optimized, which
+	 * uses one credit per file. Thumbnails that a restore before 1.2.3 renamed:
+	 * the old names are put back, which uses no credits.
+	 *
+	 * ## OPTIONS
+	 *
+	 * [--dry-run]
+	 * : Report what would be repaired, changing nothing.
+	 *
+	 * [--yes]
+	 * : Repair without asking for confirmation.
+	 *
+	 * ## EXAMPLES
+	 *
+	 *     $ wp slashimage repair --dry-run
+	 *     $ wp slashimage repair --yes
+	 *
+	 * @when after_wp_load
+	 *
+	 * @param array $args       Positional arguments (unused).
+	 * @param array $assoc_args Associative arguments (--dry-run, --yes).
+	 * @return void
+	 */
+	public function repair( $args, $assoc_args ) {
+		$partial = array();
+		$credits = 0;
+		$names   = array();
+		$after   = 0;
+		do {
+			$ids = Slash_Image_Repair::next_ids( $after, Slash_Image_Repair::BATCH_SIZE );
+			foreach ( $ids as $id ) {
+				$found = Slash_Image_Repair::diagnose_partial( $id );
+				if ( null !== $found ) {
+					$partial[] = $id;
+					$credits  += $found['credits'];
+				}
+				if ( ! empty( Slash_Image_Repair::renamed_thumbnails( $id ) ) ) {
+					$names[] = $id;
+				}
+				$after = $id;
+			}
+			\WP_CLI\Utils\wp_clear_object_cache();
+		} while ( ! empty( $ids ) );
+
+		WP_CLI::log( sprintf( 'Images with renamed thumbnails: %d (no credits)', count( $names ) ) );
+		WP_CLI::log( sprintf( 'Partly optimized images: %d (about %d credits)', count( $partial ), $credits ) );
+		if ( empty( $names ) && empty( $partial ) ) {
+			WP_CLI::success( 'Nothing to repair.' );
+			return;
+		}
+		if ( \WP_CLI\Utils\get_flag_value( $assoc_args, 'dry-run', false ) ) {
+			WP_CLI::success( 'Dry run complete, nothing was changed.' );
+			return;
+		}
+		WP_CLI::confirm( 'Repair these images now?', $assoc_args );
+
+		$files = 0;
+		foreach ( $names as $id ) {
+			$files += Slash_Image_Repair::repair_names( $id );
+		}
+		if ( ! empty( $names ) ) {
+			WP_CLI::log( sprintf( 'Put back %d thumbnail file(s).', $files ) );
+		}
+
+		if ( ! empty( $partial ) && ( ! Slash_Image_Connection::has_api_key() || 'invalid' === Slash_Image_Connection::current_status() ) ) {
+			WP_CLI::error( 'Completing partly optimized images needs a working API key. Connect one on the SlashImage settings page first.' );
+		}
+		$failed = 0;
+		foreach ( $partial as $id ) {
+			$result = Slash_Image_Repair::repair_partial( $id );
+			if ( ! empty( $result['ok'] ) ) {
+				WP_CLI::log( sprintf( '#%d completed.', $id ) );
+				continue;
+			}
+			++$failed;
+			WP_CLI::warning( sprintf( '#%d not completed: %s', $id, (string) $result['code'] ) );
+			if ( in_array( $result['code'], Slash_Image_Media_Handler::FATAL_ATTACHMENT_CODES, true ) ) {
+				WP_CLI::error( 'Stopped: the API refused the key or the account is out of credits. Run this command again afterwards.' );
+			}
+		}
+		if ( $failed > 0 ) {
+			WP_CLI::error( sprintf( '%d of %d image(s) could not be completed.', $failed, count( $partial ) ) );
+		}
+		WP_CLI::success( 'Repair complete.' );
+	}
+
+	/**
 	 * Import another image optimizer's state so its work counts as SlashImage's.
 	 *
 	 * Reads the other plugin's optimization records and writes the equivalent
@@ -687,6 +777,7 @@ class Slash_Image_CLI {
 	private static function report_migration( array $s, $label, $dry_run ) {
 		WP_CLI::log( '' );
 		WP_CLI::log( $dry_run ? sprintf( 'Would import from %s:', $label ) : sprintf( 'Imported from %s:', $label ) );
+		WP_CLI::log( sprintf( '  %-36s %d', 'Images examined:', $s['scanned'] ) );
 		WP_CLI::log( sprintf( '  %-36s %d', 'Importable attachments:', $s['migrated'] ) );
 		WP_CLI::log( sprintf( '  %-36s %d', 'Already optimized by SlashImage:', $s['already_ours'] ) );
 		WP_CLI::log( sprintf( '  %-36s %d', 'Already migrated:', $s['already_migrated'] ) );

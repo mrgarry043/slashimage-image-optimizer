@@ -492,7 +492,9 @@ class Slash_Image_Worker {
 			Slash_Image_Bulk_Processor::STATUS_PROCESSING
 		);
 
-		$result = Slash_Image_Media_Handler::reprocess_attachment( $attachment_id, $force );
+		$result = Slash_Image_Queue::SOURCE_REPAIR === $source
+			? Slash_Image_Repair::repair_partial( $attachment_id )
+			: Slash_Image_Media_Handler::reprocess_attachment( $attachment_id, $force );
 		if ( ! is_array( $result ) ) {
 			update_post_meta(
 				$attachment_id,

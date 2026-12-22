@@ -658,6 +658,22 @@ $slash_image_group_head = static function ( $icon, $title, $desc = '', $danger =
 				</div>
 			</div>
 		</section>
+
+		<section class="slash-image-group">
+			<?php
+			$slash_image_group_head(
+				'hammer',
+				__( 'Repair images', 'slashimage-image-optimizer' ),
+				__( 'Find images that an earlier version of SlashImage left partly optimized, or whose thumbnails were renamed by a restore so that posts show a broken image. Checking changes nothing.', 'slashimage-image-optimizer' )
+			);
+			?>
+			<div class="slash-image-group__body" id="slash-image-repair">
+				<div data-repair-status role="status" aria-live="polite"></div>
+				<div class="slash-image-tools__actions" data-repair-actions>
+					<button type="button" class="slash-image-btn slash-image-btn--primary" data-step="scan"><?php echo esc_html__( 'Check images', 'slashimage-image-optimizer' ); ?></button>
+				</div>
+			</div>
+		</section>
 	</div>
 
 	<!-- Custom Exclusions modal -->
